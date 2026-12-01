@@ -8,7 +8,6 @@ Final-year B.Tech IT project built with **Node.js**, **Express**, **EJS**, **Sup
 
 ## 2. Project Structure
 ```text
-taj/
 ├── api/
 │   └── index.js                # Vercel Serverless Express entry point
 ├── vercel.json                 # Vercel routing config
@@ -38,8 +37,8 @@ taj/
 ```
 
 ## 3. Supabase + Vercel Deployment
-1. In **Vercel**, import this GitHub repository and set **Root Directory** to `taj`.
-2. Add these **Environment Variables** in Vercel (and in local `taj/.env`):
+1. In **Vercel**, import this GitHub repository (root directory `.`).
+2. Add these **Environment Variables** in Vercel (and in local `.env`):
    - `DB_ENGINE=postgres`
    - `DATABASE_URL=<your Supabase Postgres pooler connection string>`
    - `SUPABASE_URL=<your Supabase project URL>`
@@ -49,11 +48,10 @@ taj/
    - `SECRET_KEY=<random 50+ char string>`
    - `SECURE_COOKIES=True`
    - Optional: `HIGGSFIELD_KEY_ID` and `HIGGSFIELD_KEY_SECRET` for AI profile motion.
-3. Run `taj/database/schema_postgres.sql` in **Supabase → SQL Editor** (or run `npm.cmd run db:init` locally with `DATABASE_URL` set), then run `npm.cmd run db:seed` with `DEBUG=True`.
+3. Run `database/schema_postgres.sql` in **Supabase → SQL Editor** (or run `npm.cmd run db:init` locally with `DATABASE_URL` set), then run `npm.cmd run db:seed` with `DEBUG=True`.
 
 ## 4. Local Run & Testing
 ```powershell
-cd taj
 npm.cmd install
 npm.cmd test
 npm.cmd run dev
