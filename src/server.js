@@ -1,19 +1,18 @@
 const env = require("./config/env");
-const { pool } = require("./config/database");
+const { checkConnection } = require("./config/database");
 const { createApp } = require("./app");
 
 async function start() {
-  try {
-    await pool.query("SELECT 1");
-  } catch (err) {
-    console.error("Failed to connect to MySQL:", err.message);
-    console.error("Verify DB_HOST, DB_PORT, DB_NAME, DB_USER, and DB_PASSWORD in .env and run: npm run db:init");
-    process.exit(1);
-  }
+  // Dev mode opens the UI even if a local database is not configured.
+  // Data pages then use built-in demo content instead of crashing.
+  await checkConnection();
 
   const app = createApp();
   app.listen(env.port, env.host, () => {
     console.log(`THE TAJ server running at http://${env.host}:${env.port}/`);
+    if (!require("./config/database").isDatabaseAvailable) {
+      console.log("Demo mode: configure DATABASE_URL or DB_* in .env to enable live data.");
+    }
   });
 }
 

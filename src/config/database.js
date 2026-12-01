@@ -1,20 +1,19 @@
 const env = require("./env");
 
 let pool = null;
+let databaseAvailable = true;
+let connectionChecked = false;
 
 function convertSqlToPostgres(sql) {
   let out = String(sql);
-  // Replace MySQL NOW(6) -> NOW()
   out = out.replace(/NOW\(6\)/gi, "NOW()");
 
-  // Handle INSERT IGNORE INTO table (...) VALUES (...)
   let isInsertIgnore = false;
   if (/^\s*INSERT\s+IGNORE\s+INTO\b/i.test(out)) {
     isInsertIgnore = true;
     out = out.replace(/^\s*INSERT\s+IGNORE\s+INTO\b/i, "INSERT INTO");
   }
 
-  // Convert ? placeholders outside single quotes to $1, $2, ...
   let idx = 0;
   let inSingle = false;
   let converted = "";
@@ -49,12 +48,13 @@ function convertSqlToPostgres(sql) {
 
 function getPool() {
   if (pool) return pool;
+  if (env.isVercel && !env.databaseUrl && env.dbEngine === "postgres") {
+    throw new Error("DATABASE_URL is required for PostgreSQL on Vercel.");
+  }
 
   if (env.dbEngine === "postgres") {
     const { Pool, types } = require("pg");
-    // Return DATE (1082) as plain 'YYYY-MM-DD' string like mysql2 dateStrings: true
     types.setTypeParser(1082, (val) => val);
-    // Return NUMERIC (1700) as string to preserve decimal precision
     types.setTypeParser(1700, (val) => val);
 
     const poolConfig = env.databaseUrl
@@ -93,6 +93,7 @@ function getPool() {
 }
 
 async function query(sql, params = [], conn = null) {
+  if (!databaseAvailable) return [];
   const executor = conn || getPool();
   if (env.dbEngine === "postgres") {
     const { text, isInsert } = convertSqlToPostgres(sql);
@@ -110,11 +111,13 @@ async function query(sql, params = [], conn = null) {
 }
 
 async function queryOne(sql, params = [], conn = null) {
+  if (!databaseAvailable) return null;
   const rows = await query(sql, params, conn);
   return rows[0] || null;
 }
 
 async function withTransaction(fn) {
+  if (!databaseAvailable) return fn(null);
   const activePool = getPool();
   if (env.dbEngine === "postgres") {
     const client = await activePool.connect();
@@ -145,11 +148,32 @@ async function withTransaction(fn) {
   }
 }
 
+async function checkConnection() {
+  if (connectionChecked) return databaseAvailable;
+  connectionChecked = true;
+  try {
+    await getPool().query("SELECT 1");
+    databaseAvailable = true;
+    return true;
+  } catch (err) {
+    databaseAvailable = false;
+    console.warn(`Database offline; running in demo mode. ${err.message}`);
+    return false;
+  }
+}
+
 module.exports = {
   get pool() {
     return getPool();
   },
   getPool,
+  get isDatabaseAvailable() {
+    return databaseAvailable;
+  },
+  get isConnectionChecked() {
+    return connectionChecked;
+  },
+  checkConnection,
   query,
   queryOne,
   withTransaction,
