@@ -2,6 +2,7 @@ const path = require("path");
 const dotenv = require("dotenv");
 
 const ROOT_DIR = path.resolve(__dirname, "../..");
+dotenv.config({ path: path.join(ROOT_DIR, ".env.local") });
 dotenv.config({ path: path.join(ROOT_DIR, ".env") });
 
 function envBool(name, fallback = false) {
@@ -48,8 +49,7 @@ const config = {
   },
 
   higgsfield: {
-    keyId: process.env.HIGGSFIELD_KEY_ID || "",
-    keySecret: process.env.HIGGSFIELD_KEY_SECRET || "",
+    credentials: process.env.HF_CREDENTIALS || "",
   },
 
   emailVerification: envBool("EMAIL_VERIFICATION", false),

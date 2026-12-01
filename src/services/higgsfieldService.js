@@ -7,59 +7,64 @@ const ANIMATION_PRESETS = [
 ];
 
 function isConfigured() {
-  return Boolean(env.higgsfield.keyId && env.higgsfield.keySecret);
+  return Boolean(env.higgsfield && env.higgsfield.credentials);
 }
 
 /**
- * Trigger or check a Higgsfield motion generation request when credentials are present.
- * Falls back gracefully to local CSS/JS animation presets if offline or unconfigured.
+ * Generate a profile motion video via @higgsfield/client/v2 when HF_CREDENTIALS is configured.
+ * Falls back gracefully to built-in luxury CSS/JS motion presets when unconfigured or offline.
  */
 async function generateProfileMotion({ prompt, imageUrl }) {
   if (!isConfigured()) {
     return {
       ok: false,
       mode: "css-fallback",
-      message: "Higgsfield API credentials not set; using built-in luxury motion animations.",
+      message: "HF_CREDENTIALS is not set; using built-in luxury motion animations.",
     };
   }
 
   try {
-    const response = await fetch("https://platform.higgsfield.ai/v1/generations", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "hf-api-key": env.higgsfield.keyId,
-        "hf-secret": env.higgsfield.keySecret,
+    const { config, higgsfield } = await import("@higgsfield/client/v2");
+    config({ credentials: env.higgsfield.credentials });
+
+    const result = await higgsfield.subscribe("bytedance/seedance-2.5/text-to-video", {
+      input: {
+        prompt:
+          prompt ||
+          "Subtle luxury portrait lighting shimmer, warm golden hotel ambience, smooth gentle motion",
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        duration: 5,
+        resolution: "720p",
+        aspect_ratio: "16:9",
       },
-      body: JSON.stringify({
-        prompt: prompt || "Subtle luxury portrait lighting shimmer, warm golden hotel ambience, smooth gentle motion",
-        input_image: imageUrl || undefined,
-      }),
+      withPolling: true,
     });
 
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
+    const status = String(result?.status || "unknown").toLowerCase();
+    if (status !== "completed") {
       return {
         ok: false,
         mode: "css-fallback",
-        status: response.status,
-        message: `Higgsfield API returned ${response.status}${text ? `: ${text.slice(0, 120)}` : ""}`,
+        message: `Higgsfield request status: ${status}`,
       };
     }
 
-    const data = await response.json();
+    const videoUrl =
+      typeof result.video === "string"
+        ? result.video
+        : result.video?.url || result.video_url || result.output_url || "";
+
     return {
-      ok: true,
-      mode: "higgsfield",
-      jobId: data.id || data.job_id || null,
-      videoUrl: data.video_url || data.output_url || data.url || "",
-      raw: data,
+      ok: Boolean(videoUrl),
+      mode: videoUrl ? "higgsfield" : "css-fallback",
+      videoUrl,
+      message: videoUrl ? "Generated Higgsfield motion video." : "No video URL returned.",
     };
   } catch (err) {
     return {
       ok: false,
       mode: "css-fallback",
-      message: err.message,
+      message: err.message || "Higgsfield request failed.",
     };
   }
 }

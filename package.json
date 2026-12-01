@@ -9,6 +9,7 @@
     "dev": "nodemon src/server.js",
     "db:init": "node src/scripts/initDb.js",
     "db:seed": "node src/scripts/seedDemo.js",
+    "higgsfield:seedance-demo": "node src/scripts/seedance-demo.mjs",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

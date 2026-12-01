@@ -47,8 +47,11 @@ Final-year B.Tech IT project built with **Node.js**, **Express**, **EJS**, **Sup
    - `SUPABASE_STORAGE_BUCKET=taj-media`
    - `SECRET_KEY=<random 50+ char string>`
    - `SECURE_COOKIES=True`
-   - Optional: `HIGGSFIELD_KEY_ID` and `HIGGSFIELD_KEY_SECRET` for AI profile motion.
+   - Optional: `HF_CREDENTIALS=<key-id>:<key-secret>` for Higgsfield Seedance profile motion. Keep the real value in ignored `.env.local`; never commit it.
 3. Run `database/schema_postgres.sql` in **Supabase → SQL Editor** (or run `npm.cmd run db:init` locally with `DATABASE_URL` set), then run `npm.cmd run db:seed` with `DEBUG=True`.
+
+### Higgsfield Seedance verification
+Set a rotated `HF_CREDENTIALS` value in `.env.local`, then run `npm.cmd run higgsfield:seedance-demo`. The script waits for Seedance 2.5 to finish and prints a video URL only when the response status is `completed`.
 
 ## 4. Local Run & Testing
 ```powershell

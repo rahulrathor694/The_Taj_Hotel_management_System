@@ -11,11 +11,17 @@ const routes = require("./routes");
 function buildSessionStore() {
   if (env.dbEngine === "postgres") {
     const PgSession = require("connect-pg-simple")(session);
-    return new PgSession({
+    const store = new PgSession({
       pool: getPool(),
       tableName: "user_sessions",
       createTableIfMissing: true,
     });
+    store.on?.("error", (err) => console.error("Session store error:", err.message));
+    return store;
+  }
+  if (env.isVercel) {
+    console.warn("DATABASE_URL not set on Vercel; falling back to in-memory session store.");
+    return undefined;
   }
   const MySQLStore = require("express-mysql-session")(session);
   return new MySQLStore(

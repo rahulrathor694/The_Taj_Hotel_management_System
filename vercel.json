@@ -1,7 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "version": 2,
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "{src/views/**,public/**}"
+    }
+  },
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index.js" }
+    { "source": "/((?!css/|js/|img/|uploads/).*)", "destination": "/api/index.js" }
   ]
 }
