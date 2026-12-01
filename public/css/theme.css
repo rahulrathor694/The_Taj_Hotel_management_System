@@ -385,7 +385,7 @@ main.container > h1, .panel-main > h1 { max-width: 850px; margin: 0 0 1.5rem; }
 @media (prefers-reduced-motion: reduce) { .hero-backdrop img { animation: none; } }
 
 
-/* === Luxury Navy & Gold Portal UI + Animated Profile (Higgsfield-ready) === */
+/* === Luxury Navy & Gold Portal UI + Animated Profile === */
 :root {
   --navy-deep: #0b1626;
   --navy-mid: #102138;
@@ -554,7 +554,7 @@ main.container > h1, .panel-main > h1 { max-width: 850px; margin: 0 0 1.5rem; }
   animation: taj-pulse-dot 2.2s infinite;
 }
 
-/* Higgsfield / Luxury Profile Motion Presets */
+/* Luxury Profile Motion Presets */
 .anim-aurora-gold::before {
   content: "";
   position: absolute;
