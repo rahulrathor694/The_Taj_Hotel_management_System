@@ -50,9 +50,10 @@ async function loginPost(req, res, next) {
     }
 
     const site = await getSiteSettings();
+    const cutoff = new Date(Date.now() - Number(site.lockout_minutes || 15) * 60 * 1000);
     const attemptRow = await queryOne(
-      "SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ? AND created_at >= DATE_SUB(NOW(6), INTERVAL ? MINUTE)",
-      [email, site.lockout_minutes]
+      "SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ? AND created_at >= ?",
+      [email, cutoff]
     );
     if (Number(attemptRow.cnt) >= site.login_max_attempts) {
       req.flash("error", `Too many failed attempts. Try again in ${site.lockout_minutes} minutes.`);
@@ -372,6 +373,52 @@ function passwordResetComplete(req, res) {
   res.render("registration/reset_complete", { title: "Password updated" });
 }
 
+function profileMotionGet(req, res) {
+  const { ANIMATION_PRESETS, isConfigured } = require("../services/higgsfieldService");
+  res.render("account/profile_motion", {
+    title: "Animated profile",
+    presets: ANIMATION_PRESETS,
+    higgsfieldConfigured: isConfigured(),
+    activePreset: (req.session && req.session.profilePreset) || "aurora-gold",
+  });
+}
+
+async function profileMotionPost(req, res, next) {
+  try {
+    const { ANIMATION_PRESETS, generateProfileMotion } = require("../services/higgsfieldService");
+    const preset = String(req.body.preset || "aurora-gold");
+    const validPreset = ANIMATION_PRESETS.some((p) => p.id === preset) ? preset : "aurora-gold";
+    req.session.profilePreset = validPreset;
+
+    const action = String(req.body.action || "save");
+    const avatarUrl = String(req.body.avatar_url || "").trim().slice(0, 500);
+    let animationUrl = String(req.body.animation_url || "").trim().slice(0, 500);
+
+    if (action === "higgsfield") {
+      const prompt = String(req.body.prompt || "").trim();
+      const result = await generateProfileMotion({ prompt, imageUrl: avatarUrl });
+      if (result.ok && result.videoUrl) {
+        animationUrl = result.videoUrl;
+        req.flash("success", "Higgsfield motion portrait generated and linked to your profile.");
+      } else {
+        req.flash("info", `${result.message} Activated '${validPreset}' luxury motion animation on your profile.`);
+      }
+    } else {
+      req.flash("success", "Profile animation settings saved.");
+    }
+
+    await query("UPDATE users SET avatar_url = ?, animation_url = ? WHERE id = ?", [
+      avatarUrl,
+      animationUrl,
+      req.user.id,
+    ]);
+    await audit(req, `Updated animated profile (${validPreset})`);
+    return res.redirect("/profile/motion/");
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   loginGet,
   loginPost,
@@ -388,4 +435,6 @@ module.exports = {
   passwordResetConfirmGet,
   passwordResetConfirmPost,
   passwordResetComplete,
+  profileMotionGet,
+  profileMotionPost,
 };

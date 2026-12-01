@@ -596,7 +596,7 @@ async function reviews(req, res, next) {
         }
 
         if (Object.keys(errors).length === 0) {
-          const photoPath = req.file ? `reviews/${req.file.filename}` : "";
+          const photoPath = req.file ? (req.file.storedPath || `reviews/${req.file.filename}`) : "";
           await query(
             "INSERT INTO reviews (booking_id, kind, rating, comment, photo, response, is_published) VALUES (?, ?, ?, ?, ?, '', 1)",
             [booking.id, values.kind, rating, values.comment, photoPath]

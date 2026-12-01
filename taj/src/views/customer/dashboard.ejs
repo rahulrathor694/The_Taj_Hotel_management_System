@@ -1,5 +1,28 @@
 <%- include('../layouts/top') %>
-<header class="page-intro"><div><p class="page-eyebrow">Guest account</p><h1>Your stay</h1><p>Welcome, <%= user.full_name %>. View your reservations and guest services here.</p></div><a class="btn btn-gold" href="/search/">Find a room</a></header>
+<section class="profile-spotlight anim-<%= profilePreset %> mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+  <div class="d-flex align-items-center gap-3">
+    <span class="profile-avatar-wrap profile-avatar-wrap-lg anim-<%= profilePreset %>">
+      <% if (user.animation_url && /\.(mp4|webm)$/i.test(user.animation_url)) { %>
+        <video class="profile-avatar-media" src="<%= user.animation_url %>" autoplay loop muted playsinline></video>
+      <% } else if (user.animation_url || user.avatar_url) { %>
+        <img class="profile-avatar-media" src="<%= user.animation_url || user.avatar_url %>" alt="<%= user.full_name %>">
+      <% } else { %>
+        <span class="profile-avatar-initials"><%= initials(user.full_name) %></span>
+      <% } %>
+      <span class="profile-online-dot"></span>
+    </span>
+    <div>
+      <p class="page-eyebrow mb-1">Welcome back</p>
+      <h1 class="h2 mb-1 text-white"><%= user.full_name %></h1>
+      <p class="text-muted mb-0">Manage your reservations, guest services, and animated profile aura.</p>
+    </div>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-outline-light btn-sm" href="/profile/motion/">Customize animation</a>
+    <a class="btn btn-gold-luxury btn-sm" href="/search/">Find a room</a>
+  </div>
+</section>
+
 <div class="dashboard-stats">
   <div class="stat"><span><%= total %></span>Bookings</div>
   <div class="stat"><span><%= stays %></span>Completed stays</div>

@@ -1,9 +1,5 @@
 <%- include('../layouts/top') %>
-<h1>Frequently asked questions</h1>
-<% if (faqs.length) { %>
-  <% for (const f of faqs) { %><details class="card card-body mb-2"><summary class="fw-semibold"><%= f.question %></summary><div class="mt-2"><%- nl2br(f.answer) %></div></details><% } %>
-<% } else { %>
-  <p>No FAQs yet.</p>
-<% } %>
-<p class="mt-3">Still stuck? <a href="/account/support/">Submit a support ticket</a>.</p>
+<header class="page-intro"><div><p class="page-eyebrow">Guest information</p><h1>Frequently asked questions</h1><p>Answers to common questions about your stay.</p></div></header>
+<div class="faq-list"><% if (faqs.length) { %><% for (const f of faqs) { %><details class="faq-item"><summary><%= f.question %></summary><div class="faq-answer"><%- nl2br(f.answer) %></div></details><% } %><% } else { %><div class="empty-state">No FAQs yet.</div><% } %></div>
+<div class="support-callout"><div><h2 class="h4">Need more help?</h2><p class="mb-0">Contact the guest support team.</p></div><a class="btn btn-gold" href="/account/support/">Submit a support ticket</a></div>
 <%- include('../layouts/bottom') %>

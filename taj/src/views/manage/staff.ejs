@@ -1,13 +1,5 @@
 <%- include('../layouts/top', { heading: 'Staff' }) %>
-<p><a class="btn btn-gold" href="/panel/staff/add/">Add staff</a> <a class="btn btn-outline-dark" href="/panel/activity/">Staff activity</a> <a class="btn btn-outline-dark" href="/panel/reports/?kind=staff">Staff report</a></p>
-<div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Department</th><th>Salary</th><th>Permissions</th><th>Account</th><th></th></tr></thead><tbody>
-<% if (staff.length) { %>
-  <% for (const s of staff) { %>
-    <tr><td><%= s.full_name %><br><small><%= s.email %></small></td><td><%= displayLabel(s.department) %></td><td><%= inr(s.salary) %></td><td><% for (const x of s.permissions) { %><span class="chip"><%= x %></span><% } %></td><td><%= s.is_active ? "Active" : "Disabled" %></td>
-    <td><a href="/panel/staff/<%= s.id %>/">Edit</a> · <a href="/panel/activity/?q=<%= encodeURIComponent(s.email) %>">Activity</a></td></tr>
-  <% } %>
-<% } else { %>
-  <tr><td colspan="6">No staff.</td></tr>
-<% } %>
-</tbody></table></div>
+<header class="page-intro"><div><p class="page-eyebrow">People</p><h1>Staff</h1><p>Manage team accounts, departments, and portal permissions.</p></div><a class="btn btn-gold" href="/panel/staff/add/">Add staff member</a></header>
+<div class="page-toolbar"><span class="text-muted"><%= staff.length %> team member(s)</span><div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-dark btn-sm" href="/panel/activity/">Staff activity</a><a class="btn btn-outline-dark btn-sm" href="/panel/reports/?kind=staff">Staff report</a></div></div>
+<div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Department</th><th>Salary</th><th>Permissions</th><th>Account</th><th>Actions</th></tr></thead><tbody><% if (staff.length) { %><% for (const s of staff) { %><tr><td><strong><%= s.full_name %></strong><small class="d-block text-muted"><%= s.email %></small></td><td><%= displayLabel(s.department) %></td><td><%= inr(s.salary) %></td><td><% if (s.permissions.length) { %><% for (const x of s.permissions) { %><span class="chip"><%= x %></span><% } %><% } else { %><span class="text-muted">No portal permissions</span><% } %></td><td><span class="account-state<%= s.is_active ? '' : ' is-disabled' %>"><%= s.is_active ? 'Active' : 'Disabled' %></span></td><td><a href="/panel/staff/<%= s.id %>/">Edit</a> · <a href="/panel/activity/?q=<%= encodeURIComponent(s.email) %>">Activity</a></td></tr><% } %><% } else { %><tr><td colspan="6">No staff accounts yet.</td></tr><% } %></tbody></table></div>
 <%- include('../layouts/bottom') %>

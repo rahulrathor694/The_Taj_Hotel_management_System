@@ -30,8 +30,29 @@ async function dashboard(req, res, next) {
     );
     const profile = await queryOne("SELECT * FROM staff WHERE user_id = ?", [req.user.id]);
 
+    const activeRow = await queryOne(
+      "SELECT COUNT(*) AS cnt FROM bookings WHERE status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')"
+    );
+    const roomRows = await query("SELECT status, COUNT(*) AS cnt FROM rooms WHERE is_active = 1 GROUP BY status");
+    const roomCounts = { AVAILABLE: 0, OCCUPIED: 0, RESERVED: 0, CLEANING: 0, MAINTENANCE: 0, UNAVAILABLE: 0 };
+    let totalRooms = 0;
+    for (const r of roomRows) {
+      roomCounts[r.status] = Number(r.cnt);
+      totalRooms += Number(r.cnt);
+    }
+    const queueRow = await queryOne(
+      "SELECT COUNT(*) AS cnt FROM tasks WHERE status <> 'DONE'"
+    );
+    const arrivalTodayAll = await queryOne(
+      "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'CHECKED_IN' THEN 1 ELSE 0 END) AS checked_in FROM bookings WHERE check_in = ? AND status <> 'CANCELLED'",
+      [today]
+    );
+
     let arrivals = null;
     let departures = null;
+    let recentReservations = [];
+    let recentTransactions = [];
+
     if (hasPerm(req.user, "checkin_checkout") || hasPerm(req.user, "view_bookings")) {
       arrivals = await query(
         `SELECT b.*, u.full_name AS customer_name, r.number AS room_number
@@ -47,7 +68,36 @@ async function dashboard(req, res, next) {
          ORDER BY b.check_out ASC`,
         [today]
       );
+      recentReservations = await query(
+        `SELECT b.*, u.full_name AS customer_name, r.number AS room_number, rt.name AS room_type_name
+         FROM bookings b
+         JOIN users u ON b.customer_id = u.id
+         JOIN rooms r ON b.room_id = r.id
+         JOIN room_types rt ON r.room_type_id = rt.id
+         ORDER BY b.created_at DESC LIMIT 8`
+      );
     }
+
+    if (hasPerm(req.user, "manage_payments")) {
+      recentTransactions = await query(
+        `SELECT p.*, u.full_name AS customer_name, b.reference AS booking_reference
+         FROM payments p
+         JOIN bookings b ON p.booking_id = b.id
+         JOIN users u ON b.customer_id = u.id
+         ORDER BY p.created_at DESC LIMIT 6`
+      );
+    }
+
+    const kpis = {
+      activeBookings: Number(activeRow?.cnt || 0),
+      availableRooms: roomCounts.AVAILABLE,
+      totalRooms,
+      occupiedRooms: roomCounts.OCCUPIED,
+      cleaningRooms: roomCounts.CLEANING,
+      expectedArrivals: Number(arrivalTodayAll?.total || 0),
+      checkedInArrivals: Number(arrivalTodayAll?.checked_in || 0),
+      housekeepingQueue: Number(queueRow?.cnt || 0),
+    };
 
     res.render("staff/dashboard", {
       title: "Staff dashboard",
@@ -55,6 +105,9 @@ async function dashboard(req, res, next) {
       profile,
       arrivals,
       departures,
+      recentReservations,
+      recentTransactions,
+      kpis,
     });
   } catch (err) {
     next(err);

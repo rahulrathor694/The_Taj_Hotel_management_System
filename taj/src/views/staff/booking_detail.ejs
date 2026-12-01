@@ -1,22 +1,7 @@
 <%- include('../layouts/top', { heading: b.reference }) %>
-<p><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span> <%= b.customer_name %> · <%= b.customer_mobile %> · room <%= b.room_number %> · <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %> · <%= b.guests %> guest(s)</p>
-<% if (b.special_requests) { %><p>Requests: <%= b.special_requests %></p><% } %>
-<% if (can.checkin_checkout) { %><div class="d-flex gap-2 mb-3">
-<% if (b.status === "PENDING") { %><form method="post" action="/staff/bookings/<%= b.id %>/confirm/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-navy">Confirm</button></form><% } %>
-<% if (b.status === "CONFIRMED") { %><form method="post" action="/staff/bookings/<%= b.id %>/checkin/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check in</button></form><% } %>
-<% if (b.status === "CHECKED_IN") { %><form method="post" action="/staff/bookings/<%= b.id %>/checkout/" data-confirm="Check this guest out?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check out</button></form><% } %>
-</div><% } %>
-<% if (can.manage_payments || can.checkin_checkout) { %><%- include('../partials/bill', { bill }) %><% } %>
-<% if (can.manage_payments) { %>
-  <% if (bill.balance > 0) { %>
-    <form method="post" action="/staff/bookings/<%= b.id %>/pay/" class="form-card mt-3">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <h2 class="h5">Record money received</h2>
-      <%- include('../partials/formFields', { fields: payFields }) %>
-      <button class="btn btn-navy">Record as received</button>
-    </form>
-  <% } %>
-  <h2 class="h5 mt-3">Payments</h2>
-  <%- include('../partials/paymentsTable', { payments, refunds, showBooking: false }) %>
-<% } %>
+<header class="page-intro"><div><p class="page-eyebrow">Booking details</p><h1><%= b.customer_name %></h1><p><%= b.customer_mobile %> · Room <%= b.room_number %> · <%= b.guests %> guest(s) · <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %></p></div><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></header>
+<% if (b.special_requests) { %><section class="surface p-3 mb-3"><strong>Guest requests</strong><p class="mb-0"><%= b.special_requests %></p></section><% } %>
+<% if (can.checkin_checkout) { %><div class="quick-actions"><% if (b.status === 'PENDING') { %><form method="post" action="/staff/bookings/<%= b.id %>/confirm/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-navy">Confirm booking</button></form><% } %><% if (b.status === 'CONFIRMED') { %><form method="post" action="/staff/bookings/<%= b.id %>/checkin/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check in</button></form><% } %><% if (b.status === 'CHECKED_IN') { %><form method="post" action="/staff/bookings/<%= b.id %>/checkout/" data-confirm="Check this guest out?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check out</button></form><% } %></div><% } %>
+<div class="row g-4 align-items-start"><% if (can.manage_payments || can.checkin_checkout) { %><div class="col-xl-7"><section class="card card-body"><h2 class="h3">Bill summary</h2><%- include('../partials/bill', { bill }) %></section><% if (can.manage_payments) { %><section class="mt-4"><div class="section-heading"><h2 class="h3">Payments</h2></div><%- include('../partials/paymentsTable', { payments, refunds, showBooking: false }) %></section><% } %></div><% } %>
+<% if (can.manage_payments) { %><div class="col-xl-5"><% if (bill.balance > 0) { %><form method="post" action="/staff/bookings/<%= b.id %>/pay/" class="card form-card mb-3"><div class="card-body"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><p class="page-eyebrow">Front desk</p><h2 class="h3">Record payment received</h2><%- include('../partials/formFields', { fields: payFields }) %><button class="btn btn-navy">Record as received</button></div></form><% } %></div><% } %></div>
 <%- include('../layouts/bottom') %>

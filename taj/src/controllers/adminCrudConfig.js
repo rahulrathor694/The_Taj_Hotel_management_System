@@ -212,7 +212,7 @@ function getCrudSpecs(lookups) {
         if (!roomTypeId) errors.room_type_id = ["Select a room type."];
         if (!existing && !file) errors.image = ["Please upload an image file."];
         if (Object.keys(errors).length) return { errors };
-        const imgPath = file ? `rooms/${file.filename}` : existing.image;
+        const imgPath = file ? (file.storedPath || `rooms/${file.filename}`) : existing.image;
         if (existing) {
           await query("UPDATE room_images SET room_type_id = ?, image = ?, caption = ?, position = ? WHERE id = ?", [
             roomTypeId,
@@ -293,6 +293,7 @@ function getCrudSpecs(lookups) {
         if (!Number.isFinite(percent) || percent < 0 || percent > 90) errors.percent = ["Enter 0 to 90."];
         if (!validFrom) errors.valid_from = ["Required."];
         if (!validTo) errors.valid_to = ["Required."];
+        if (validFrom && validTo && validTo < validFrom) errors.valid_to = ["Valid to must be on or after Valid from."];
         if (Object.keys(errors).length) return { errors };
         if (existing) {
           await query(
@@ -689,7 +690,7 @@ function getCrudSpecs(lookups) {
         if (!title) errors.title = ["This field is required."];
         if (!existing && !file) errors.image = ["Please upload an image file."];
         if (Object.keys(errors).length) return { errors };
-        const imgPath = file ? `gallery/${file.filename}` : existing.image;
+        const imgPath = file ? (file.storedPath || `gallery/${file.filename}`) : existing.image;
         if (existing) {
           await query(
             "UPDATE gallery_images SET section = ?, title = ?, text = ?, image = ?, position = ?, is_active = ? WHERE id = ?",

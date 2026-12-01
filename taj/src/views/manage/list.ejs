@@ -1,16 +1,5 @@
 <%- include('../layouts/top', { heading: title }) %>
-<div class="d-flex flex-wrap gap-2 mb-3"><a class="btn btn-gold" href="/panel/data/<%= slug %>/add/">Add new</a>
-<form class="d-flex gap-2"><input class="form-control" name="q" value="<%= q %>" placeholder="Search"><button class="btn btn-navy">Search</button></form></div>
-<div class="table-responsive"><table class="table table-striped"><thead><tr><% for (const h of headings) { %><th><%= h %></th><% } %><th></th></tr></thead><tbody>
-<% if (rows.length) { %>
-  <% for (const [pk, values] of rows) { %>
-    <tr><% for (const v of values) { %><td><%= v %></td><% } %><td class="d-flex gap-1">
-    <% if (editable) { %><a class="btn btn-sm btn-outline-dark" href="/panel/data/<%= slug %>/<%= pk %>/">Edit</a><% } %>
-    <% if (deletable) { %><form method="post" action="/panel/data/<%= slug %>/<%= pk %>/delete/" data-confirm="Delete this record?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline-danger">Delete</button></form><% } %>
-    </td></tr>
-  <% } %>
-<% } else { %>
-  <tr><td colspan="<%= headings.length + 1 %>">No records.</td></tr>
-<% } %>
-</tbody></table></div>
+<header class="page-intro"><div><p class="page-eyebrow">Hotel setup</p><h1><%= title %></h1><p>Manage records used by the hotel and guest website.</p></div><% if (editable) { %><a class="btn btn-gold" href="/panel/data/<%= slug %>/add/">Add new</a><% } %></header>
+<form class="page-toolbar" method="get"><input class="form-control" name="q" value="<%= q %>" placeholder="Search <%= title.toLowerCase() %>" aria-label="Search <%= title %>"><button class="btn btn-navy">Search</button></form>
+<div class="table-responsive"><table class="table"><thead><tr><% for (const h of headings) { %><th><%= h %></th><% } %><th>Actions</th></tr></thead><tbody><% if (rows.length) { %><% for (const [pk, values] of rows) { %><tr><% for (const v of values) { %><td><%= v %></td><% } %><td class="table-actions"><% if (editable) { %><a class="btn btn-sm btn-outline-dark" href="/panel/data/<%= slug %>/<%= pk %>/">Edit</a><% } %><% if (deletable) { %><form method="post" action="/panel/data/<%= slug %>/<%= pk %>/delete/" data-confirm="Delete this record?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline-danger">Delete</button></form><% } %></td></tr><% } %><% } else { %><tr><td colspan="<%= headings.length + 1 %>">No records match this search.</td></tr><% } %></tbody></table></div>
 <%- include('../layouts/bottom') %>

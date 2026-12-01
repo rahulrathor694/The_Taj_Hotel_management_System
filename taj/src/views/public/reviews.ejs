@@ -1,17 +1,4 @@
 <%- include('../layouts/top') %>
-<h1>Guest reviews</h1>
-<% if (rating.n) { %><p class="gold h4"><%= Number(rating.avg).toFixed(1) %> ★ (<%= rating.n %>)</p><% } %>
-<% if (reviews.length) { %>
-  <% for (const r of reviews) { %>
-    <div class="card mb-3"><div class="card-body">
-      <span class="gold"><%= stars(r.rating) %></span> <strong><%= displayLabel(r.kind) %> review</strong> · <%= r.room_type_name %>
-      <p><%= r.comment %></p>
-      <% if (r.photo) { %><img class="thumb" src="<%= mediaUrl(r.photo) %>" alt="Guest photograph"><% } %>
-      <small><%= r.customer_name %> · <%= formatDate(r.created_at) %></small>
-      <% if (r.response) { %><div class="response">Hotel reply: <%= r.response %></div><% } %>
-    </div></div>
-  <% } %>
-<% } else { %>
-  <p>No reviews yet.</p>
-<% } %>
+<header class="page-intro"><div><p class="page-eyebrow">Guest feedback</p><h1>Guest reviews</h1><p>Reviews shared by guests after completed stays.</p></div><% if (rating.n) { %><div class="review-score"><strong><%= Number(rating.avg).toFixed(1) %> &#9733;</strong><span><%= rating.n %> review(s)</span></div><% } %></header>
+<div class="content-stack"><% if (reviews.length) { %><% for (const r of reviews) { %><article class="card review-card"><div class="card-body"><div class="d-flex flex-wrap justify-content-between gap-2"><span class="gold"><%= stars(r.rating) %></span><span class="text-muted"><%= displayLabel(r.kind) %> · <%= r.room_type_name %></span></div><p class="review-copy"><%= r.comment %></p><% if (r.photo) { %><img class="thumb" src="<%= mediaUrl(r.photo) %>" alt="Guest photograph"><% } %><small class="text-muted"><%= r.customer_name %> · <%= formatDate(r.created_at) %></small><% if (r.response) { %><div class="response">Hotel reply: <%= r.response %></div><% } %></div></article><% } %><% } else { %><div class="empty-state">No reviews yet.</div><% } %></div>
 <%- include('../layouts/bottom') %>

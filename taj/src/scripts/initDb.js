@@ -1,9 +1,19 @@
 const fs = require("fs");
 const path = require("path");
-const mysql = require("mysql2/promise");
 const env = require("../config/env");
 
 async function initDatabase() {
+  if (env.dbEngine === "postgres") {
+    const { getPool } = require("../config/database");
+    const schemaPath = path.join(env.rootDir, "database", "schema_postgres.sql");
+    const schemaSql = fs.readFileSync(schemaPath, "utf8");
+    const pool = getPool();
+    await pool.query(schemaSql);
+    console.log("Supabase/PostgreSQL schema initialized cleanly.");
+    return;
+  }
+
+  const mysql = require("mysql2/promise");
   const schemaPath = path.join(env.rootDir, "database", "schema.sql");
   const schemaSql = fs.readFileSync(schemaPath, "utf8");
 
@@ -21,7 +31,7 @@ async function initDatabase() {
     );
     await conn.query(`USE \`${env.db.database}\``);
     await conn.query(schemaSql);
-    console.log(`Database '${env.db.database}' and all tables are ready.`);
+    console.log(`MySQL database '${env.db.database}' and all tables are ready.`);
   } finally {
     await conn.end();
   }

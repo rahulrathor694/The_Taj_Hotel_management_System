@@ -22,6 +22,8 @@ router.get("/verify/:token/", auth.verifyEmail);
 router.get("/password/", requireAuth, auth.changePasswordGet);
 router.post("/password/", requireAuth, auth.changePasswordPost);
 router.get("/notifications/", requireAuth, auth.notifications);
+router.get("/profile/motion/", requireAuth, auth.profileMotionGet);
+router.post("/profile/motion/", requireAuth, auth.profileMotionPost);
 
 router.get("/password-reset/", auth.passwordResetGet);
 router.post("/password-reset/", auth.passwordResetPost);

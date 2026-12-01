@@ -1,0 +1,54 @@
+<%- include('../layouts/top', { heading: 'Animated Profile Studio' }) %>
+<section class="profile-spotlight anim-<%= activePreset %> mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+  <div class="d-flex align-items-center gap-3">
+    <span class="profile-avatar-wrap profile-avatar-wrap-lg anim-<%= activePreset %>">
+      <% if (user.animation_url && /\.(mp4|webm)$/i.test(user.animation_url)) { %>
+        <video class="profile-avatar-media" src="<%= user.animation_url %>" autoplay loop muted playsinline></video>
+      <% } else if (user.animation_url || user.avatar_url) { %>
+        <img class="profile-avatar-media" src="<%= user.animation_url || user.avatar_url %>" alt="<%= user.full_name %>">
+      <% } else { %>
+        <span class="profile-avatar-initials"><%= initials(user.full_name) %></span>
+      <% } %>
+      <span class="profile-online-dot"></span>
+    </span>
+    <div>
+      <p class="page-eyebrow mb-1">Live Profile Preview · <%= displayLabel(user.role) %></p>
+      <h2 class="h3 mb-1"><%= user.full_name %></h2>
+      <p class="text-muted mb-0"><%= user.email %> · Active motion: <strong><%= activePreset %></strong></p>
+    </div>
+  </div>
+  <span class="nav-pill nav-pill-gold"><%= higgsfieldEnabled ? 'Higgsfield Connected' : 'Luxury Motion Active' %></span>
+</section>
+
+<div class="card form-card"><div class="card-body">
+  <h2 class="h4 mb-3">Profile Animations &amp; Higgsfield Motion</h2>
+  <form method="post">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="mb-3">
+      <label class="form-label fw-semibold" for="id_preset">Motion Preset</label>
+      <select class="form-select" id="id_preset" name="preset">
+        <% for (const p of presets) { %>
+          <option value="<%= p.id %>" <%= p.id === activePreset ? 'selected' : '' %>><%= p.label %> — <%= p.description %></option>
+        <% } %>
+      </select>
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold" for="id_avatar_url">Profile Portrait Image URL (optional)</label>
+      <input class="form-control" id="id_avatar_url" name="avatar_url" value="<%= user.avatar_url || '' %>" placeholder="https://...">
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold" for="id_animation_url">Animated Avatar / Higgsfield Video URL (.mp4 / .webm / .gif)</label>
+      <input class="form-control" id="id_animation_url" name="animation_url" value="<%= user.animation_url || '' %>" placeholder="https://...mp4">
+    </div>
+    <div class="mb-3">
+      <label class="form-label fw-semibold" for="id_prompt">Higgsfield Motion Prompt</label>
+      <input class="form-control" id="id_prompt" name="prompt" placeholder="Subtle golden lighting shimmer and calm portrait motion">
+      <div class="form-text">Uses your configured Higgsfield API credentials when available, with luxury CSS/JS motion always active.</div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <button class="btn btn-gold-luxury" type="submit" name="action" value="save">Save Animation</button>
+      <button class="btn btn-navy-luxury" type="submit" name="action" value="higgsfield">Generate with Higgsfield</button>
+    </div>
+  </form>
+</div></div>
+<%- include('../layouts/bottom') %>

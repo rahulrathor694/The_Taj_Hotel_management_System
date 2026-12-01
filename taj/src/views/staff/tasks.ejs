@@ -1,16 +1,4 @@
-<%- include('../layouts/top', { heading: 'Tasks, housekeeping and maintenance' }) %>
-<% if (user.role === "ADMIN" || can.maintenance || can.housekeeping || can.checkin_checkout) { %><p><a class="btn btn-gold" href="/staff/tasks/new/">New request</a></p><% } %>
-<div class="table-responsive"><table class="table"><thead><tr><th>Task</th><th>Type</th><th>Room</th><th>Priority</th><th>Assigned</th><th>Status</th></tr></thead><tbody>
-<% if (tasks.length) { %>
-  <% for (const t of tasks) { %>
-    <tr><td><%= t.title %><div class="small text-muted"><%= t.details %></div></td><td><%= displayLabel(t.kind) %></td><td><%= t.room_number || "—" %></td><td><%= displayLabel(t.priority) %></td><td><%= t.assigned_name || "—" %></td>
-    <td><form method="post" class="d-flex gap-1"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="task" value="<%= t.id %>">
-      <select class="form-select form-select-sm" name="status"><% for (const s of statuses) { %><option value="<%= s %>"<%= s === t.status ? ' selected' : '' %>><%= displayLabel(s) %></option><% } %></select>
-      <button class="btn btn-sm btn-navy">Save</button>
-    </form></td></tr>
-  <% } %>
-<% } else { %>
-  <tr><td colspan="6">No tasks.</td></tr>
-<% } %>
-</tbody></table></div>
+<%- include('../layouts/top', { heading: 'Tasks' }) %>
+<header class="page-intro"><div><p class="page-eyebrow">Hotel operations</p><h1>Tasks, housekeeping and maintenance</h1><p>Track assigned work and update its status.</p></div><% if (user.role === "ADMIN" || can.maintenance || can.housekeeping || can.checkin_checkout) { %><a class="btn btn-gold" href="/staff/tasks/new/">New request</a><% } %></header>
+<div class="table-responsive"><table class="table"><thead><tr><th>Task</th><th>Type</th><th>Room</th><th>Priority</th><th>Assigned to</th><th>Status</th></tr></thead><tbody><% if (tasks.length) { %><% for (const t of tasks) { %><tr><td><strong><%= t.title %></strong><small class="d-block text-muted"><%= t.details %></small></td><td><%= displayLabel(t.kind) %></td><td><%= t.room_number || '—' %></td><td><%= displayLabel(t.priority) %></td><td><%= t.assigned_name || '—' %></td><td><form method="post" class="d-flex gap-1"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="task" value="<%= t.id %>"><select class="form-select form-select-sm" name="status" aria-label="Status for <%= t.title %>"><% for (const s of statuses) { %><option value="<%= s %>"<%= s === t.status ? ' selected' : '' %>><%= displayLabel(s) %></option><% } %></select><button class="btn btn-sm btn-navy">Save</button></form></td></tr><% } %><% } else { %><tr><td colspan="6">No tasks to show.</td></tr><% } %></tbody></table></div>
 <%- include('../layouts/bottom') %>

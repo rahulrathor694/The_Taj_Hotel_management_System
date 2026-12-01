@@ -31,6 +31,18 @@ function nl2br(text) {
     .replace(/\r?\n/g, "<br>");
 }
 
+const { ANIMATION_PRESETS, isConfigured: isHiggsfieldConfigured } = require("../services/higgsfieldService");
+
+function getInitials(name) {
+  const parts = String(name || "T")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "TJ";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 async function injectLocals(req, res, next) {
   try {
     req.flash = (tags, text) => {
@@ -58,7 +70,7 @@ async function injectLocals(req, res, next) {
 
     const reqPath = req.path || "/";
     const isPanel =
-      ["/panel/", "/staff/", "/account/", "/password/", "/notifications/"].some((prefix) =>
+      ["/panel/", "/staff/", "/account/", "/password/", "/notifications/", "/profile/"].some((prefix) =>
         reqPath.startsWith(prefix)
       ) && !reqPath.endsWith("/login/");
 
@@ -81,6 +93,11 @@ async function injectLocals(req, res, next) {
     res.locals.mediaUrl = mediaUrl;
     res.locals.truncateWords = truncateWords;
     res.locals.nl2br = nl2br;
+    res.locals.initials = getInitials;
+    res.locals.todayDisplay = rules.formatDisplayDate(rules.todayIso());
+    res.locals.higgsfieldEnabled = isHiggsfieldConfigured();
+    res.locals.animationPresets = ANIMATION_PRESETS;
+    res.locals.profilePreset = (req.session && req.session.profilePreset) || "aurora-gold";
     res.locals.title = site.hotel_name;
 
     return next();

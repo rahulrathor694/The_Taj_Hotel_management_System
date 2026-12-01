@@ -26,18 +26,51 @@ async function dashboard(req, res, next) {
     await bookingService.refreshReservations();
     const { stats, moneyStats, charts } = await reportService.dashboard();
     const recent = await query(
-      `SELECT b.*, u.full_name AS customer_name, r.number AS room_number
-       FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
+      `SELECT b.*, u.full_name AS customer_name, r.number AS room_number, rt.name AS room_type_name
+       FROM bookings b
+       JOIN users u ON b.customer_id = u.id
+       JOIN rooms r ON b.room_id = r.id
+       JOIN room_types rt ON r.room_type_id = rt.id
        ORDER BY b.created_at DESC LIMIT 8`
+    );
+    const recentTransactions = await query(
+      `SELECT p.*, u.full_name AS customer_name, b.reference AS booking_reference
+       FROM payments p
+       JOIN bookings b ON p.booking_id = b.id
+       JOIN users u ON b.customer_id = u.id
+       ORDER BY p.created_at DESC LIMIT 6`
+    );
+    const activeRow = await queryOne(
+      "SELECT COUNT(*) AS cnt FROM bookings WHERE status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')"
+    );
+    const queueRow = await queryOne("SELECT COUNT(*) AS cnt FROM tasks WHERE status <> 'DONE'");
+    const today = rules.todayIso();
+    const arrivalTodayAll = await queryOne(
+      "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'CHECKED_IN' THEN 1 ELSE 0 END) AS checked_in FROM bookings WHERE check_in = ? AND status <> 'CANCELLED'",
+      [today]
     );
     const lowStock = await query("SELECT * FROM inventory WHERE quantity <= reorder_level ORDER BY name");
     const pendingRow = await queryOne("SELECT COUNT(*) AS cnt FROM payments WHERE status = 'PENDING'");
+
+    const statMap = Object.fromEntries(stats);
+    const kpis = {
+      activeBookings: Number(activeRow?.cnt || 0),
+      availableRooms: Number(statMap["Available rooms"] || 0),
+      totalRooms: Number(statMap["Total rooms"] || 0),
+      occupiedRooms: Number(statMap["Occupied rooms"] || 0),
+      expectedArrivals: Number(arrivalTodayAll?.total || 0),
+      checkedInArrivals: Number(arrivalTodayAll?.checked_in || 0),
+      housekeepingQueue: Number(queueRow?.cnt || 0),
+    };
+
     res.render("manage/dashboard", {
       title: "Admin dashboard",
       stats,
       moneyStats,
       charts,
       recent,
+      recentTransactions,
+      kpis,
       lowStock,
       pendingPayments: Number(pendingRow?.cnt || 0),
     });
@@ -137,7 +170,7 @@ async function crudEdit(req, res, next) {
       passwordLink: false,
     });
   } catch (err) {
-    if (err && err.code === "ER_DUP_ENTRY") {
+    if (err && (err.code === "ER_DUP_ENTRY" || err.code === "23505")) {
       req.flash("error", "A record with that unique value already exists.");
       return res.redirect(req.originalUrl);
     }
@@ -161,7 +194,7 @@ async function crudDelete(req, res, next) {
       await audit(req, `Deleted ${req.params.slug} #${pk}`);
       req.flash("success", "Deleted.");
     } catch (err) {
-      if (err && (err.code === "ER_ROW_IS_REFERENCED_2" || err.errno === 1451)) {
+      if (err && (err.code === "ER_ROW_IS_REFERENCED_2" || err.errno === 1451 || err.code === "23503")) {
         req.flash("error", "This record has history and cannot be deleted. Mark it inactive instead.");
       } else {
         throw err;

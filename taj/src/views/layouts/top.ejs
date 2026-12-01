@@ -1,84 +1,125 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><%= title %> · <%= site.hotel_name %></title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="/css/theme.css" rel="stylesheet">
 <link rel="icon" type="image/png" href="/img/logo-mark.png">
 </head>
-<body>
+<body class="<%= user && !publicPage ? 'is-portal-body' : '' %>">
 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 <% if (user && !publicPage) { %>
-<div class="panel portal-<%= String(user.role).toLowerCase() %>">
-  <aside class="sidebar">
-    <a class="brand sidebar-brand" href="/"><img src="/img/logo-mark.png" alt=""><%= site.hotel_name %></a>
-    <div class="role"><%= displayLabel(user.role) %> panel</div>
-    <nav aria-label="Portal navigation">
+<% const portalName = user.role === 'ADMIN' ? 'ADMIN PORTAL' : (user.role === 'STAFF' ? 'STAFF PORTAL' : 'GUEST PORTAL'); %>
+<% const searchAction = user.role === 'ADMIN' ? '/panel/bookings/' : (user.role === 'STAFF' ? '/staff/bookings/' : '/account/bookings/'); %>
+<div class="panel portal-<%= String(user.role).toLowerCase() %>" id="portal-shell">
+  <aside class="sidebar" id="portal-sidebar">
+    <div class="sidebar-top">
+      <a class="brand sidebar-brand" href="/">
+        <img src="/img/logo-mark.png" alt="<%= site.hotel_name %>">
+        <span class="sidebar-brand-text">
+          <strong><%= site.hotel_name %></strong>
+          <small><%= portalName %></small>
+        </span>
+      </a>
+      <button type="button" class="sidebar-collapse-btn" id="sidebar-collapse-btn" title="Toggle sidebar" aria-label="Toggle sidebar">&laquo;</button>
+    </div>
+
+    <nav aria-label="Portal navigation" id="portal-nav">
     <% if (user.role === "CUSTOMER") { %>
-      <div class="sidebar-group-label">Your stay</div>
-      <a href="/account/">Dashboard</a>
-      <a href="/account/bookings/">Bookings &amp; payments</a>
-      <a href="/account/profile/">Profile</a>
-      <a href="/account/reviews/">Reviews</a>
-      <a href="/account/support/">Help &amp; support</a>
+      <a href="/account/" data-nav><span class="nav-ico">⌂</span><span class="nav-txt">Dashboard</span></a>
+      <a href="/search/" data-nav><span class="nav-ico">✦</span><span class="nav-txt">Book a Room</span><span class="nav-pill nav-pill-gold">New</span></a>
+      <a href="/account/bookings/" data-nav><span class="nav-ico">▤</span><span class="nav-txt">Bookings &amp; Billing</span></a>
+      <a href="/account/profile/" data-nav><span class="nav-ico">◎</span><span class="nav-txt">My Profile</span></a>
+      <a href="/profile/motion/" data-nav><span class="nav-ico">✧</span><span class="nav-txt">Animated Profile</span></a>
+      <a href="/account/reviews/" data-nav><span class="nav-ico">★</span><span class="nav-txt">Reviews</span></a>
+      <a href="/account/support/" data-nav><span class="nav-ico">✉</span><span class="nav-txt">Help &amp; Support</span></a>
     <% } else if (user.role === "ADMIN") { %>
-      <div class="sidebar-group-label">Hotel operations</div>
-      <a href="/panel/">Dashboard</a>
-      <a href="/panel/bookings/">Bookings</a>
-      <a href="/panel/data/rooms/">Rooms</a>
-      <a href="/panel/data/room-types/">Room categories</a>
-      <a href="/panel/data/room-images/">Room photos</a>
-      <a href="/panel/data/amenities/">Room facilities</a>
-      <a href="/panel/customers/">Customers</a>
-      <a href="/panel/staff/">Staff</a>
-      <a href="/panel/data/tasks/">Tasks</a>
-      <a href="/panel/payments/">Payments &amp; billing</a>
-      <a href="/panel/reports/">Reports</a>
-      <div class="sidebar-group-label">Inventory &amp; costs</div>
-      <a href="/panel/data/inventory/">Inventory</a>
-      <a href="/panel/data/stock/">Purchases / issues</a>
-      <a href="/panel/data/suppliers/">Suppliers</a>
-      <a href="/panel/data/expenses/">Expenses</a>
-      <a href="/panel/data/expense-categories/">Expense categories</a>
-      <div class="sidebar-group-label">Guest experience</div>
-      <a href="/panel/feedback/">Reviews</a>
-      <a href="/staff/complaints/">Complaints &amp; support</a>
-      <a href="/staff/services/">Service requests</a>
-      <a href="/panel/data/services/">Service menu</a>
-      <div class="sidebar-group-label">Website content</div>
-      <a href="/panel/data/gallery/">Website photos</a>
-      <a href="/panel/data/offers/">Offers</a>
-      <a href="/panel/data/faqs/">FAQs</a>
-      <a href="/panel/settings/">Settings</a>
-      <a href="/panel/activity/">Activity logs</a>
+      <a href="/panel/" data-nav><span class="nav-ico">⌂</span><span class="nav-txt">Dashboard</span></a>
+      <a href="/panel/bookings/" data-nav><span class="nav-ico">▤</span><span class="nav-txt">Reservations &amp; Booking</span><span class="nav-pill nav-pill-gold">New</span></a>
+      <a href="/panel/customers/" data-nav><span class="nav-ico">⚇</span><span class="nav-txt">Guest Management</span></a>
+      <a href="/panel/data/rooms/" data-nav><span class="nav-ico">☗</span><span class="nav-txt">Room Operations</span></a>
+      <a href="/panel/staff/" data-nav><span class="nav-ico">✦</span><span class="nav-txt">Staff &amp; Housekeeping</span></a>
+      <a href="/panel/payments/" data-nav><span class="nav-ico">⛃</span><span class="nav-txt">Transactions &amp; Billing</span></a>
+      <a href="/panel/reports/" data-nav><span class="nav-ico">◩</span><span class="nav-txt">Reporting &amp; Analytics</span></a>
+      <a href="/notifications/" data-nav><span class="nav-ico">✉</span><span class="nav-txt">Inbox &amp; Alerts</span><% if (unread) { %><span class="nav-pill nav-pill-red"><%= unread %></span><% } %></a>
+      <a href="/panel/settings/" data-nav><span class="nav-ico">⚙</span><span class="nav-txt">Settings</span></a>
+      <a href="/profile/motion/" data-nav><span class="nav-ico">✧</span><span class="nav-txt">Animated Profile</span></a>
+
+      <div class="sidebar-group-label">Catalog &amp; Ops</div>
+      <a href="/panel/data/room-types/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Room Categories</span></a>
+      <a href="/panel/data/room-images/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Room Photos</span></a>
+      <a href="/panel/data/amenities/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Amenities</span></a>
+      <a href="/panel/data/tasks/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Tasks</span></a>
+      <a href="/panel/data/inventory/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Inventory</span></a>
+      <a href="/panel/data/stock/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Purchases / Issues</span></a>
+      <a href="/panel/data/suppliers/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Suppliers</span></a>
+      <a href="/panel/data/expenses/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Expenses</span></a>
+      <a href="/panel/data/expense-categories/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Expense Categories</span></a>
+      <a href="/panel/feedback/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Reviews</span></a>
+      <a href="/staff/complaints/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Complaints &amp; Support</span></a>
+      <a href="/staff/services/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Service Requests</span></a>
+      <a href="/panel/data/services/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Service Menu</span></a>
+      <a href="/panel/data/gallery/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Website Photos</span></a>
+      <a href="/panel/data/offers/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Offers</span></a>
+      <a href="/panel/data/faqs/" data-nav><span class="nav-ico">·</span><span class="nav-txt">FAQs</span></a>
+      <a href="/panel/activity/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Activity Logs</span></a>
     <% } else { %>
-      <div class="sidebar-group-label">Hotel operations</div>
-      <a href="/staff/">Dashboard</a>
-      <% if (can.view_bookings || can.checkin_checkout || can.manage_payments) { %><a href="/staff/bookings/">Bookings</a><% } %>
-      <% if (can.update_room_status || can.housekeeping || can.maintenance) { %><a href="/staff/rooms/">Rooms</a><% } %>
-      <a href="/staff/tasks/">Tasks</a>
-      <% if (can.service_requests) { %><a href="/staff/services/">Service requests</a><% } %>
-      <% if (can.complaints) { %><a href="/staff/complaints/">Complaints &amp; support</a><% } %>
-      <% if (can.manage_payments) { %><a href="/staff/payments/">Verify payments</a><% } %>
-      <% if (can.view_reports) { %><a href="/panel/reports/">Reports</a><% } %>
+      <a href="/staff/" data-nav><span class="nav-ico">⌂</span><span class="nav-txt">Dashboard</span></a>
+      <% if (can.view_bookings || can.checkin_checkout || can.manage_payments) { %><a href="/staff/bookings/" data-nav><span class="nav-ico">▤</span><span class="nav-txt">Reservations &amp; Booking</span><span class="nav-pill nav-pill-gold">New</span></a><% } %>
+      <% if (can.update_room_status || can.housekeeping || can.maintenance) { %><a href="/staff/rooms/" data-nav><span class="nav-ico">☗</span><span class="nav-txt">Room Operations</span></a><% } %>
+      <a href="/staff/tasks/" data-nav><span class="nav-ico">✦</span><span class="nav-txt">Staff &amp; Housekeeping</span></a>
+      <% if (can.manage_payments) { %><a href="/staff/payments/" data-nav><span class="nav-ico">⛃</span><span class="nav-txt">Transactions &amp; Billing</span></a><% } %>
+      <% if (can.view_reports) { %><a href="/panel/reports/" data-nav><span class="nav-ico">◩</span><span class="nav-txt">Reporting &amp; Analytics</span></a><% } %>
+      <% if (can.service_requests) { %><a href="/staff/services/" data-nav><span class="nav-ico">★</span><span class="nav-txt">Service Requests</span></a><% } %>
+      <% if (can.complaints) { %><a href="/staff/complaints/" data-nav><span class="nav-ico">✉</span><span class="nav-txt">Complaints &amp; Support</span></a><% } %>
+      <a href="/notifications/" data-nav><span class="nav-ico">🔔</span><span class="nav-txt">Inbox &amp; Alerts</span><% if (unread) { %><span class="nav-pill nav-pill-red"><%= unread %></span><% } %></a>
+      <a href="/profile/motion/" data-nav><span class="nav-ico">✧</span><span class="nav-txt">Animated Profile</span></a>
+      <a href="/password/" data-nav><span class="nav-ico">⚙</span><span class="nav-txt">Password &amp; Security</span></a>
     <% } %>
-      <div class="sidebar-group-label">Account</div>
-      <a href="/notifications/">Notifications<% if (unread) { %> (<%= unread %>)<% } %></a>
-      <a href="/password/">Change password</a>
     </nav>
+
     <div class="sidebar-footer">
-      <a href="/">Return to hotel site</a>
-      <form method="post" action="/logout/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="sidebar-signout">Sign out</button></form>
+      <a href="/profile/motion/" class="sidebar-profile-card anim-<%= profilePreset %>" title="Customize animated profile">
+        <span class="profile-avatar-wrap anim-<%= profilePreset %>">
+          <% if (user.animation_url && /\.(mp4|webm)$/i.test(user.animation_url)) { %>
+            <video class="profile-avatar-media" src="<%= user.animation_url %>" autoplay loop muted playsinline></video>
+          <% } else if (user.animation_url || user.avatar_url) { %>
+            <img class="profile-avatar-media" src="<%= user.animation_url || user.avatar_url %>" alt="<%= user.full_name %>">
+          <% } else { %>
+            <span class="profile-avatar-initials"><%= initials(user.full_name) %></span>
+          <% } %>
+          <span class="profile-online-dot"></span>
+        </span>
+        <span class="sidebar-profile-meta">
+          <strong><%= user.full_name %></strong>
+          <small><%= displayLabel(user.role) %> · Animated</small>
+        </span>
+      </a>
+      <form method="post" action="/logout/">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button type="submit" class="sidebar-signout" title="Sign out">Sign Out ↪</button>
+      </form>
     </div>
   </aside>
+
   <main class="panel-main">
-    <div class="portal-topbar d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-      <% if (user.role !== "CUSTOMER") { %><h1 class="portal-page-title"><%= typeof heading !== 'undefined' ? heading : title %></h1><% } else { %><span class="text-muted">Guest account</span><% } %>
-      <div class="d-flex gap-2 align-items-center">
-        <a href="/notifications/">Notifications (<%= unread %>)</a>
-        <span class="text-muted"><%= user.full_name %></span>
+    <div class="portal-utility-bar">
+      <div class="portal-shortcut-box">
+        <span class="utility-ico">⌕</span>
+        <input type="search" id="sidebar-shortcut-input" class="portal-shortcut-input" placeholder="Search shortcut (Ctrl+K)" aria-label="Search shortcut">
+      </div>
+      <div class="portal-utility-actions">
+        <form class="portal-global-search" method="get" action="<%= searchAction %>">
+          <span class="utility-ico">⌕</span>
+          <input type="search" name="q" placeholder="Search for guests, rooms, transactions..." aria-label="Global search">
+        </form>
+        <a href="/" class="utility-icon-btn" title="Public hotel website" aria-label="Public website">🌐</a>
+        <a href="/notifications/" class="utility-icon-btn" title="Notifications" aria-label="Notifications">
+          🔔<% if (unread) { %><span class="utility-badge"><%= unread %></span><% } %>
+        </a>
+        <a href="<%= user.role === 'ADMIN' ? '/panel/settings/' : '/profile/motion/' %>" class="utility-icon-btn" title="Settings &amp; Profile" aria-label="Settings">⚙</a>
       </div>
     </div>
 <% } else { %>
@@ -113,11 +154,13 @@
   </div>
 </nav>
 <% if (typeof isHome !== 'undefined' && isHome) { %>
-<header class="hero">
-  <div class="container">
+<header class="hero<%= typeof banner !== 'undefined' && banner ? ' has-hero-image' : '' %>">
+  <% if (typeof banner !== 'undefined' && banner) { %><div class="hero-backdrop" aria-hidden="true"><img src="<%= mediaUrl(banner.image) %>" alt=""></div><% } %>
+  <div class="container hero-content">
     <p class="hero-kicker"><%= site.city %><% if (site.city && site.state) { %>, <% } %><%= site.state %></p>
     <h1><%= site.hotel_name %></h1>
     <p class="lead"><%= site.tagline %></p>
+    <a class="btn btn-gold hero-book" href="/search/">Explore availability <span aria-hidden="true">&rarr;</span></a>
   </div>
 </header>
 <div class="container"><%- include('../partials/searchForm', { form: searchForm }) %></div>

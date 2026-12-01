@@ -1,13 +1,33 @@
 const express = require("express");
 const session = require("express-session");
-const MySQLStore = require("express-mysql-session")(session);
 const env = require("./config/env");
-const { pool } = require("./config/database");
+const { getPool } = require("./config/database");
 const { loadUser } = require("./middleware/auth");
 const { globalCsrfMiddleware } = require("./middleware/csrf");
 const { injectLocals } = require("./middleware/locals");
 const { errorHandler, notFoundHandler } = require("./middleware/errorHandler");
 const routes = require("./routes");
+
+function buildSessionStore() {
+  if (env.dbEngine === "postgres") {
+    const PgSession = require("connect-pg-simple")(session);
+    return new PgSession({
+      pool: getPool(),
+      tableName: "user_sessions",
+      createTableIfMissing: true,
+    });
+  }
+  const MySQLStore = require("express-mysql-session")(session);
+  return new MySQLStore(
+    {
+      clearExpired: true,
+      checkExpirationInterval: 15 * 60 * 1000,
+      expiration: 4 * 60 * 60 * 1000,
+      createDatabaseTable: true,
+    },
+    getPool()
+  );
+}
 
 function createApp() {
   const app = express();
@@ -23,21 +43,11 @@ function createApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use(express.json());
 
-  const sessionStore = new MySQLStore(
-    {
-      clearExpired: true,
-      checkExpirationInterval: 15 * 60 * 1000,
-      expiration: 4 * 60 * 60 * 1000,
-      createDatabaseTable: true,
-    },
-    pool
-  );
-
   app.use(
     session({
       name: "taj.sid",
       secret: env.secretKey,
-      store: sessionStore,
+      store: buildSessionStore(),
       resave: false,
       saveUninitialized: false,
       cookie: {

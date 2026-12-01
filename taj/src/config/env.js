@@ -10,24 +10,46 @@ function envBool(name, fallback = false) {
   return ["1", "true", "yes", "on"].includes(String(val).trim().toLowerCase());
 }
 
+const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
+const dbEngine = databaseUrl
+  ? "postgres"
+  : (process.env.DB_ENGINE || "mysql").trim().toLowerCase() === "postgres"
+    ? "postgres"
+    : "mysql";
+
 const config = {
   rootDir: ROOT_DIR,
   publicDir: path.join(ROOT_DIR, "public"),
   uploadsDir: path.join(ROOT_DIR, "public", "uploads"),
   viewsDir: path.join(ROOT_DIR, "src", "views"),
+  isVercel: Boolean(process.env.VERCEL),
 
   debug: envBool("DEBUG", false),
   port: Number(process.env.PORT || 8000),
   host: process.env.HOST || "localhost",
   secretKey: process.env.SECRET_KEY || "dev-secret-change-me",
-  secureCookies: envBool("SECURE_COOKIES", false),
+  secureCookies: envBool("SECURE_COOKIES", Boolean(process.env.VERCEL)),
 
+  dbEngine,
+  databaseUrl,
   db: {
     host: process.env.DB_HOST || "localhost",
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || "taj_user",
+    port: Number(process.env.DB_PORT || (dbEngine === "postgres" ? 5432 : 3306)),
+    user: process.env.DB_USER || (dbEngine === "postgres" ? "postgres" : "taj_user"),
     password: process.env.DB_PASSWORD || "",
-    database: process.env.DB_NAME || "taj_hotel",
+    database: process.env.DB_NAME || (dbEngine === "postgres" ? "postgres" : "taj_hotel"),
+  },
+
+  supabase: {
+    url: process.env.SUPABASE_URL || "",
+    publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "",
+    secretKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+    bucket: process.env.SUPABASE_STORAGE_BUCKET || "taj-media",
+  },
+
+  higgsfield: {
+    keyId: process.env.HIGGSFIELD_KEY_ID || "",
+    keySecret: process.env.HIGGSFIELD_KEY_SECRET || "",
   },
 
   emailVerification: envBool("EMAIL_VERIFICATION", false),

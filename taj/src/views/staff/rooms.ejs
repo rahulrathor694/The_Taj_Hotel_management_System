@@ -1,0 +1,8 @@
+﻿<%- include('../layouts/top', { heading: 'Rooms' }) %>
+<header class="page-intro"><div><p class="page-eyebrow">Housekeeping and maintenance</p><h1>Room status</h1><p>See room readiness and update the status assigned to your role.</p></div></header>
+<% if (rooms.length) { %><div class="room-status-grid"><% for (const r of rooms) { %>
+<article class="card staff-room<%= mine.has(r.id) ? ' is-assigned' : '' %>"><div class="card-body"><div class="d-flex justify-content-between align-items-start gap-2"><div><p class="page-eyebrow mb-1"><%= r.room_type_name %></p><h2 class="h4 mb-1">Room <%= r.number %></h2><small class="text-muted">Floor <%= r.floor %></small></div><span class="badge text-bg-<%= badge(r.status) %>"><%= displayLabel(r.status) %></span></div>
+<% if (mine.has(r.id)) { %><p class="account-state mt-3 mb-0">Assigned to you</p><% } %>
+<% if (allowed.length && r.status !== 'OCCUPIED') { %><form method="post" class="room-status-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="room" value="<%= r.id %>"><label class="form-label" for="room-status-<%= r.id %>">Update room status</label><div class="d-flex gap-2"><select id="room-status-<%= r.id %>" class="form-select" name="status"><% for (const s of allowed) { %><option value="<%= s %>"<%= s === r.status ? ' selected' : '' %>><%= displayLabel(s) %></option><% } %></select><button class="btn btn-primary">Save</button></div></form><% } %></div></article>
+<% } %></div><% } else { %><div class="empty-state">No rooms are available for your account.</div><% } %>
+<%- include('../layouts/bottom') %>

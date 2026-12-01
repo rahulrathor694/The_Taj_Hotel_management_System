@@ -1,14 +1,5 @@
-<%- include('../layouts/top', { heading: 'Support ticket' }) %>
-<% if (publicPage) { %><h1 class="mb-3">Support ticket</h1><% } %>
-<p><strong><%= ticket.subject %></strong> <span class="badge text-bg-<%= badge(ticket.status) %>"><%= displayLabel(ticket.status) %></span>
-<% if (staffView) { %>· <%= ticket.customer_name %><% } %></p>
-<% for (const m of ticketMessages) { %>
-  <div class="card mb-2"><div class="card-body"><small class="text-muted"><%= m.sender_name %> · <%= formatDateTime(m.created_at) %></small><div><%- nl2br(m.body) %></div></div></div>
-<% } %>
-<form method="post">
-  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-  <textarea class="form-control" name="message" rows="3" maxlength="2000" required></textarea>
-  <button class="btn btn-gold mt-2">Send reply</button>
-  <% if (staffView) { %><button class="btn btn-outline-dark mt-2" name="close" value="1">Reply and close</button><% } %>
-</form>
+﻿<%- include('../layouts/top', { heading: 'Support ticket' }) %>
+<section class="page-intro"><div><p class="page-eyebrow"><%= staffView ? 'Guest support' : 'Help centre' %></p><h1><%= ticket.subject %></h1><p><span class="badge text-bg-<%= badge(ticket.status) %>"><%= displayLabel(ticket.status) %></span><% if (staffView) { %> <span class="text-muted"> · <%= ticket.customer_name %></span><% } %></p></div></section>
+<div class="ticket-thread content-stack"><% if (ticketMessages.length) { %><% for (const m of ticketMessages) { %><article class="card"><div class="card-body"><div class="d-flex justify-content-between flex-wrap gap-2 mb-2"><strong><%= m.sender_name %></strong><time class="text-muted" datetime="<%= m.created_at %>"><%= formatDateTime(m.created_at) %></time></div><div class="ticket-message"><%- nl2br(m.body) %></div></div></article><% } %><% } else { %><div class="empty-state">No messages yet.</div><% } %></div>
+<section class="card mt-4"><div class="card-body"><h2 class="h4">Send a reply</h2><form method="post"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><label class="form-label" for="ticket-reply">Message</label><textarea id="ticket-reply" class="form-control" name="message" rows="5" maxlength="2000" required></textarea><div class="d-flex flex-wrap gap-2 mt-3"><button class="btn btn-primary">Send reply</button><% if (staffView) { %><button class="btn btn-outline-dark" name="close" value="1">Reply and close ticket</button><% } %></div></form></div></section>
 <%- include('../layouts/bottom') %>

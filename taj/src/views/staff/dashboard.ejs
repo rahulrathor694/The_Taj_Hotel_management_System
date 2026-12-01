@@ -1,8 +1,157 @@
-<%- include('../layouts/top', { heading: 'Staff dashboard' }) %>
-<header class="page-intro"><div><p class="page-eyebrow">Hotel operations</p><h1>Your shift</h1><% if (profile) { %><p><%= displayLabel(profile.department) %> · <%= profile.designation %> · <%= user.email %> · <%= user.mobile %></p><% } %></div></header>
-<nav class="quick-actions" aria-label="Quick actions"><% if (can.view_bookings || can.checkin_checkout || can.manage_payments) { %><a class="btn btn-gold" href="/staff/bookings/">Find a booking</a><% } %><% if (can.update_room_status || can.housekeeping || can.maintenance) { %><a class="btn btn-outline-dark" href="/staff/rooms/">Room status</a><% } %><a class="btn btn-outline-dark" href="/staff/tasks/">View tasks</a><% if (can.service_requests) { %><a class="btn btn-outline-dark" href="/staff/services/">Service requests</a><% } %><% if (can.complaints) { %><a class="btn btn-outline-dark" href="/staff/complaints/">Guest support</a><% } %></nav>
-<div class="dashboard-columns"><div class="content-stack">
-<% if (arrivals !== null) { %><section class="surface dashboard-section"><div class="section-heading"><div><p class="page-eyebrow">Today</p><h2>Arrivals</h2></div><span class="text-muted"><%= arrivals.length %></span></div><ul class="list-group list-group-flush"><% if (arrivals.length) { %><% for (const b of arrivals) { %><li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2"><span><a href="/staff/bookings/<%= b.id %>/"><%= b.reference %></a><small class="d-block text-muted"><%= b.customer_name %> · Room <%= b.room_number %></small></span><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No arrivals scheduled.</li><% } %></ul></section>
-<section class="surface dashboard-section"><div class="section-heading"><div><p class="page-eyebrow">Today</p><h2>Departures</h2></div><span class="text-muted"><%= departures.length %></span></div><ul class="list-group list-group-flush"><% if (departures.length) { %><% for (const b of departures) { %><li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2"><span><a href="/staff/bookings/<%= b.id %>/"><%= b.reference %></a><small class="d-block text-muted"><%= b.customer_name %> · Room <%= b.room_number %></small></span><span><%= displayLabel(b.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No departures scheduled.</li><% } %></ul></section><% } %></div>
-<section class="surface dashboard-section"><div class="section-heading"><div><p class="page-eyebrow">Assigned to you</p><h2>My tasks</h2></div><a href="/staff/tasks/">All tasks</a></div><ul class="list-group list-group-flush"><% if (tasks.length) { %><% for (const t of tasks) { %><li class="list-group-item"><strong><%= t.title %></strong><small class="d-block text-muted"><% if (t.room_number) { %>Room <%= t.room_number %> · <% } %><%= displayLabel(t.kind) %></small><span class="badge text-bg-<%= badge(t.status) %> mt-2"><%= displayLabel(t.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No open tasks assigned to you.</li><% } %></ul></section></div>
+<%- include('../layouts/top', { heading: 'Staff Dashboard' }) %>
+<div class="portal-hero-header">
+  <div>
+    <h1>Staff Dashboard</h1>
+    <p>Overview of today's hotel operations &ndash; <%= todayDisplay %><% if (profile) { %> &middot; <%= displayLabel(profile.department) %><% } %></p>
+  </div>
+  <div class="portal-hero-actions">
+    <% if (can.view_bookings || can.checkin_checkout || can.manage_payments) { %>
+      <a class="btn btn-gold-luxury" href="/staff/bookings/">+ NEW RESERVATION</a>
+      <a class="btn btn-navy-luxury" href="/staff/bookings/">QUICK CHECK-IN/OUT</a>
+    <% } %>
+    <% if (can.update_room_status || can.housekeeping || can.maintenance) { %>
+      <a class="btn btn-outline-dark" href="/staff/rooms/">Room Operations</a>
+    <% } %>
+  </div>
+</div>
+
+<section class="kpi-grid">
+  <article class="kpi-card">
+    <div>
+      <div class="kpi-label">Active Bookings</div>
+      <div class="kpi-value"><%= kpis.activeBookings %><span class="kpi-trend-up">&#9650; Live</span></div>
+      <div class="kpi-sub">Pending, confirmed &amp; in-house</div>
+    </div>
+    <svg width="84" height="38" viewBox="0 0 84 38" aria-hidden="true">
+      <path d="M2 32 C16 26, 22 29, 34 20 C46 11, 56 17, 68 8 L82 4" fill="none" stroke="#c9a14a" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M2 32 C16 26, 22 29, 34 20 C46 11, 56 17, 68 8 L82 4 L82 38 L2 38 Z" fill="rgba(201,161,74,0.16)"/>
+    </svg>
+  </article>
+
+  <article class="kpi-card">
+    <div>
+      <div class="kpi-label">Available Rooms</div>
+      <div class="kpi-value"><%= kpis.availableRooms %></div>
+      <div class="kpi-sub">Vacancy (of <%= kpis.totalRooms %>)</div>
+    </div>
+    <% const pctAvail = kpis.totalRooms ? Math.round((kpis.availableRooms / kpis.totalRooms) * 100) : 0; %>
+    <% const dash = Math.round((pctAvail / 100) * 138); %>
+    <svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true">
+      <circle cx="29" cy="29" r="22" fill="none" stroke="#ebe6d8" stroke-width="6"/>
+      <circle cx="29" cy="29" r="22" fill="none" stroke="#c9a14a" stroke-width="6" stroke-dasharray="<%= dash %> 138" stroke-linecap="round" transform="rotate(-90 29 29)"/>
+      <text x="29" y="33" text-anchor="middle" font-size="11" font-weight="700" fill="#0f1d32"><%= pctAvail %>%</text>
+    </svg>
+  </article>
+
+  <article class="kpi-card">
+    <div style="width:100%">
+      <div class="d-flex justify-content-between align-items-center">
+        <div class="kpi-label">Expected Arrivals</div>
+        <span aria-hidden="true">👤</span>
+      </div>
+      <div class="d-flex align-items-baseline justify-content-between gap-2">
+        <div class="kpi-value"><%= kpis.expectedArrivals %></div>
+        <div class="kpi-sub">Guest check-in <%= kpis.checkedInArrivals %>/<%= kpis.expectedArrivals %></div>
+      </div>
+      <% const arrPct = kpis.expectedArrivals ? Math.round((kpis.checkedInArrivals / kpis.expectedArrivals) * 100) : 0; %>
+      <div class="kpi-progress"><div class="kpi-progress-fill" style="width:<%= arrPct %>%"></div></div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div>
+      <div class="kpi-label">Housekeeping Queue</div>
+      <div class="kpi-value"><%= kpis.housekeepingQueue %> <span class="badge rounded-pill text-bg-danger" style="font-size:.7rem">!</span></div>
+      <div class="kpi-sub">Urgent / Pending tasks</div>
+    </div>
+    <a class="btn btn-sm btn-outline-dark" href="/staff/tasks/">Open</a>
+  </article>
+</section>
+
+<% if (recentReservations && recentReservations.length) { %>
+<section class="mb-4">
+  <div class="res-toolbar">
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <h2 class="h4 mb-0">Recent Reservations</h2>
+      <div class="res-tabs">
+        <button type="button" class="res-tab is-active" data-res-filter="all">All</button>
+        <button type="button" class="res-tab" data-res-filter="checkins">Check-Ins</button>
+        <button type="button" class="res-tab" data-res-filter="checkouts">Check-Outs</button>
+      </div>
+    </div>
+    <div class="floor-legend">
+      <span class="text-muted">Floor</span>
+      <span class="legend-pill legend-occ">Occupied (<%= kpis.occupiedRooms %>)</span>
+      <span class="legend-pill legend-avail">Available (<%= kpis.availableRooms %>)</span>
+      <span class="legend-pill legend-clean">Cleaning (<%= kpis.cleaningRooms %>)</span>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Ref Number</th><th>Guest</th><th>Room &amp; Type</th><th>Stay Dates</th><th>Total Amount</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        <% for (const b of recentReservations) { %>
+          <tr data-res-row data-res-status="<%= b.status %>">
+            <td><a href="/staff/bookings/<%= b.id %>/"><strong><%= b.reference %></strong></a></td>
+            <td><span class="avatar-circle"><%= initials(b.customer_name) %></span><%= b.customer_name %></td>
+            <td><%= b.room_type_name %> <%= b.room_number %></td>
+            <td><%= formatDate(b.check_in) %> &ndash; <%= formatDate(b.check_out) %></td>
+            <td><strong><%= inr(b.total) %></strong></td>
+            <td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td>
+            <td><a class="btn btn-sm btn-outline-dark" href="/staff/bookings/<%= b.id %>/">Open</a></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<% } %>
+
+<% if (recentTransactions && recentTransactions.length) { %>
+<section class="mb-4">
+  <div class="section-heading"><div><h2 class="h4 mb-0">Transaction History</h2></div><a href="/staff/payments/">Verify payments</a></div>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Date &amp; Time</th><th>Guest</th><th>Method</th><th>Transaction Ref</th><th>Amount</th><th>Status</th></tr></thead>
+      <tbody>
+        <% for (const p of recentTransactions) { %>
+          <tr>
+            <td><%= formatDateTime(p.created_at) %></td>
+            <td><%= p.customer_name %></td>
+            <td><span class="method-pill"><%= p.method %></span></td>
+            <td><%= p.reference || p.booking_reference %></td>
+            <td><strong><%= inr(p.amount) %></strong></td>
+            <td><span class="badge text-bg-<%= badge(p.status) %>"><%= displayLabel(p.status) %></span></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<% } %>
+
+<div class="dashboard-columns">
+  <div class="content-stack">
+    <% if (arrivals !== null) { %>
+      <section class="surface dashboard-section">
+        <div class="section-heading"><div><p class="page-eyebrow">Today</p><h2>Arrivals</h2></div><span class="text-muted"><%= arrivals.length %></span></div>
+        <ul class="list-group list-group-flush">
+          <% if (arrivals.length) { %><% for (const b of arrivals) { %><li class="list-group-item d-flex justify-content-between align-items-center"><span><a href="/staff/bookings/<%= b.id %>/"><%= b.reference %></a><small class="d-block text-muted"><%= b.customer_name %> · Room <%= b.room_number %></small></span><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No arrivals scheduled.</li><% } %>
+        </ul>
+      </section>
+      <section class="surface dashboard-section">
+        <div class="section-heading"><div><p class="page-eyebrow">Today</p><h2>Departures</h2></div><span class="text-muted"><%= departures.length %></span></div>
+        <ul class="list-group list-group-flush">
+          <% if (departures.length) { %><% for (const b of departures) { %><li class="list-group-item d-flex justify-content-between align-items-center"><span><a href="/staff/bookings/<%= b.id %>/"><%= b.reference %></a><small class="d-block text-muted"><%= b.customer_name %> · Room <%= b.room_number %></small></span><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No departures scheduled.</li><% } %>
+        </ul>
+      </section>
+    <% } %>
+  </div>
+  <section class="surface dashboard-section">
+    <div class="section-heading"><div><p class="page-eyebrow">Assigned to you</p><h2>My tasks</h2></div><a href="/staff/tasks/">All tasks</a></div>
+    <ul class="list-group list-group-flush">
+      <% if (tasks.length) { %><% for (const t of tasks) { %><li class="list-group-item"><strong><%= t.title %></strong><small class="d-block text-muted"><% if (t.room_number) { %>Room <%= t.room_number %> · <% } %><%= displayLabel(t.kind) %></small><span class="badge text-bg-<%= badge(t.status) %> mt-2"><%= displayLabel(t.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No open tasks assigned to you.</li><% } %>
+    </ul>
+  </section>
+</div>
 <%- include('../layouts/bottom') %>
