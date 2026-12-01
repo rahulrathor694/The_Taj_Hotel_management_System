@@ -1,0 +1,4 @@
+<%- include('../layouts/top') %>
+<header class="page-intro"><div><p class="page-eyebrow">Stay</p><h1>Rooms &amp; suites</h1><p>Choose the room category that fits your visit.</p></div><a class="btn btn-gold" href="/search/">Check availability</a></header>
+<div class="row g-4"><% if (roomTypes.length) { %><% for (const t of roomTypes) { %><div class="col-md-6 col-xl-4"><%- include('../partials/roomCard', { t }) %></div><% } %><% } else { %><div class="col-12"><div class="empty-state">No rooms are listed at this time.</div></div><% } %></div>
+<%- include('../layouts/bottom') %>

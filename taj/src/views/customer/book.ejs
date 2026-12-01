@@ -1,0 +1,9 @@
+<%- include('../layouts/top') %>
+<header class="page-intro"><div><p class="page-eyebrow">Reservations · Guest details</p><h1>Book room <%= room.number %></h1><p>Review your stay dates and total before submitting your booking.</p></div></header>
+<div class="row g-4 align-items-start"><div class="col-lg-5"><article class="card booking-panel">
+<% if (room.cover) { %><img class="room-card-img" src="<%= mediaUrl(room.cover.image) %>" alt="<%= room.room_type_name %>"><% } %>
+<div class="card-body"><p class="page-eyebrow">Your room</p><h2 class="h3"><%= room.room_type_name %></h2>
+<dl class="booking-facts"><div><dt>Room</dt><dd><%= room.number %></dd></div><div><dt>Guests</dt><dd><%= stay.guests %></dd></div><div><dt>Check-in</dt><dd><%= formatDate(stay.check_in) %></dd></div><div><dt>Check-out</dt><dd><%= formatDate(stay.check_out) %></dd></div></dl>
+<table class="table booking-price-table"><tbody><tr><td>Room charge · <%= quote.nights %> night(s)</td><td><%= inr(quote.room_charge) %></td></tr><tr><td>GST · <%= Number(quote.tax_rate) %>%</td><td><%= inr(quote.tax) %></td></tr><tr class="fw-semibold"><td>Total before offer</td><td><%= inr(quote.total) %></td></tr></tbody></table></div></article></div>
+<div class="col-lg-7"><section class="card form-card"><div class="card-body"><p class="page-eyebrow">Guest information</p><h2 class="h3">Complete your booking</h2><form method="post" novalidate><input type="hidden" name="_csrf" value="<%= csrfToken %>"><%- include('../partials/formFields', { fields }) %><button class="btn btn-gold">Place booking</button></form></div></section></div></div>
+<%- include('../layouts/bottom') %>

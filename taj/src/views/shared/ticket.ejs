@@ -1,0 +1,14 @@
+<%- include('../layouts/top', { heading: 'Support ticket' }) %>
+<% if (publicPage) { %><h1 class="mb-3">Support ticket</h1><% } %>
+<p><strong><%= ticket.subject %></strong> <span class="badge text-bg-<%= badge(ticket.status) %>"><%= displayLabel(ticket.status) %></span>
+<% if (staffView) { %>· <%= ticket.customer_name %><% } %></p>
+<% for (const m of ticketMessages) { %>
+  <div class="card mb-2"><div class="card-body"><small class="text-muted"><%= m.sender_name %> · <%= formatDateTime(m.created_at) %></small><div><%- nl2br(m.body) %></div></div></div>
+<% } %>
+<form method="post">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <textarea class="form-control" name="message" rows="3" maxlength="2000" required></textarea>
+  <button class="btn btn-gold mt-2">Send reply</button>
+  <% if (staffView) { %><button class="btn btn-outline-dark mt-2" name="close" value="1">Reply and close</button><% } %>
+</form>
+<%- include('../layouts/bottom') %>

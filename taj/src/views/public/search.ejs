@@ -1,0 +1,11 @@
+<%- include('../layouts/top') %>
+<header class="page-intro"><div><p class="page-eyebrow">Reservations</p><h1>Find your room</h1><p>Set your dates and guest count to see available rooms and the full stay price.</p></div></header>
+<%- include('../partials/searchForm', { form: searchForm }) %>
+<% if (results !== null) { %><div class="section-heading mt-4"><div><h2 class="h3">Available rooms</h2><p><%= results.length %> room(s) available for your search</p></div></div>
+<div class="row g-4"><% if (results.length) { %><% for (const item of results) { const room = item.room; const q = item.quote; %><div class="col-md-6 col-xl-4"><article class="card room-card h-100">
+<% if (room.room_type && room.room_type.cover) { %><img class="card-img-top" src="<%= mediaUrl(room.room_type.cover.image) %>" alt="<%= room.room_type.name %>"><% } %>
+<div class="card-body d-flex flex-column"><p class="page-eyebrow mb-1">Room <%= room.number %></p><h3 class="h4"><%= room.room_type.name %></h3><p><% for (const a of (room.room_type ? room.room_type.amenities : [])) { %><span class="chip"><%= a %></span><% } %></p>
+<div class="booking-summary mt-auto"><div><dl><dt>Per night</dt><dd><%= inr(q.nightly_rate) %></dd></dl></div><div><dl><dt><%= q.nights %> night(s), including GST</dt><dd class="price"><%= inr(q.total) %></dd></dl></div></div>
+<a class="btn btn-gold w-100" href="/account/book/<%= room.id %>/?<%= queryString %>">Continue to booking</a></div></article></div><% } %>
+<% } else { %><div class="col-12"><div class="empty-state"><h3>No rooms match those dates</h3><p>Try a different date range or guest count.</p></div></div><% } %></div><% } %>
+<%- include('../layouts/bottom') %>

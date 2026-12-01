@@ -1,0 +1,10 @@
+<%- include('../layouts/top', { heading: 'Customers' }) %>
+<form class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="<%= q %>" placeholder="Name, email, mobile"><button class="btn btn-navy">Search</button></form>
+<div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Bookings</th><th>Account</th></tr></thead><tbody>
+<% if (customers.length) { %>
+  <% for (const c of customers) { %><tr><td><a href="/panel/customers/<%= c.id %>/"><%= c.full_name %></a></td><td><%= c.email %></td><td><%= c.mobile %></td><td><%= c.n %></td><td><%= c.is_active ? "Active" : "Disabled" %></td></tr><% } %>
+<% } else { %>
+  <tr><td colspan="5">No customers.</td></tr>
+<% } %>
+</tbody></table></div>
+<%- include('../layouts/bottom') %>

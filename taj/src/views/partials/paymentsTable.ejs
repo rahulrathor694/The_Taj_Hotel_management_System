@@ -1,0 +1,8 @@
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Date</th><% if (showBooking) { %><th>Booking</th><% } %><th>Method</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody>
+<% if (payments.length) { %>
+  <% for (const p of payments) { %><tr><td><%= formatDateTime(p.created_at) %></td><% if (showBooking) { %><td><%= p.booking_reference %></td><% } %><td><%= displayLabel(p.method) %></td><td><%= p.reference %></td><td><%= inr(p.amount) %></td><td><span class="badge text-bg-<%= badge(p.status) %>"><%= displayLabel(p.status) %></span></td></tr><% } %>
+<% } else { %>
+  <tr><td colspan="<%= showBooking ? 6 : 5 %>">No payments yet.</td></tr>
+<% } %>
+<% for (const r of refunds) { %><tr class="text-danger"><td><%= formatDateTime(r.created_at) %></td><% if (showBooking) { %><td><%= r.booking_reference %></td><% } %><td><%= displayLabel(r.method) %></td><td><%= r.reference %></td><td>− <%= inr(r.amount) %></td><td>Refund: <%= r.reason %></td></tr><% } %>
+</tbody></table></div>

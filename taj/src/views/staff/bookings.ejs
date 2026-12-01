@@ -1,0 +1,5 @@
+<%- include('../layouts/top', { heading: 'Bookings' }) %>
+<header class="page-intro"><div><p class="page-eyebrow">Front desk</p><h1>Bookings</h1><p>Find a reservation to review guest details, room assignment, or check-in status.</p></div></header>
+<form class="page-toolbar" method="get"><input class="form-control" name="q" value="<%= q %>" placeholder="Reference, guest, or room" aria-label="Search bookings"><button class="btn btn-navy">Search bookings</button></form>
+<div class="table-responsive"><table class="table"><thead><tr><th>Reference</th><th>Guest</th><th>Room</th><th>Dates</th><th>Status</th></tr></thead><tbody><% if (bookings.length) { %><% for (const b of bookings) { %><tr><td><a href="/staff/bookings/<%= b.id %>/"><%= b.reference %></a></td><td><%= b.customer_name %></td><td><%= b.room_number %></td><td><%= formatDate(b.check_in) %> – <%= formatDate(b.check_out) %></td><td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td></tr><% } %><% } else { %><tr><td colspan="5">No bookings match this search.</td></tr><% } %></tbody></table></div>
+<%- include('../layouts/bottom') %>

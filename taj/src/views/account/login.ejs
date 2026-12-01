@@ -1,0 +1,17 @@
+<%- include('../layouts/top') %>
+<div class="auth-layout">
+<aside class="auth-story">
+  <img class="auth-mark" src="/img/logo-mark.png" alt="">
+  <div><p class="page-eyebrow">Guest account</p><h2><%= site.tagline %></h2><p>Book a room, review your stay details, and contact the hotel team.</p></div>
+</aside>
+<section class="auth-form">
+<div class="login-logo"><img src="/img/logo-mark.png" alt=""></div>
+<h1 class="h3"><%= title %></h1>
+<form method="post">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%- include('../partials/formFields', { fields }) %>
+  <button class="btn btn-gold w-100">Sign in</button>
+</form>
+<div class="auth-links"><a href="/register/">Create an account</a><a href="/password-reset/">Forgot password?</a></div>
+</section></div>
+<%- include('../layouts/bottom') %>

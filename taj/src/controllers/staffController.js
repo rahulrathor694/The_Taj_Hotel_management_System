@@ -1,0 +1,550 @@
+const { query, queryOne } = require("../config/database");
+const {
+  COMPLAINT_STATUSES,
+  SERVICE_ORDER_STATUSES,
+  STAFF_ROOM_STATUSES,
+  TASK_KINDS,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+} = require("../config/constants");
+const { hasPerm } = require("../middleware/auth");
+const { audit, notify } = require("../services/auditService");
+const billingService = require("../services/billingService");
+const bookingService = require("../services/bookingService");
+const rules = require("../services/rulesService");
+const { normalizeFields } = require("../utils/formHelpers");
+const { isCardNumberLike, parsePositiveInt } = require("../utils/validators");
+const { buildPaymentFields } = require("./customerController");
+
+async function dashboard(req, res, next) {
+  try {
+    const today = rules.todayIso();
+    await bookingService.refreshReservations();
+
+    const tasks = await query(
+      `SELECT t.*, r.number AS room_number
+       FROM tasks t LEFT JOIN rooms r ON t.room_id = r.id
+       WHERE t.assigned_to_id = ? AND t.status <> 'DONE'
+       ORDER BY t.created_at DESC`,
+      [req.user.id]
+    );
+    const profile = await queryOne("SELECT * FROM staff WHERE user_id = ?", [req.user.id]);
+
+    let arrivals = null;
+    let departures = null;
+    if (hasPerm(req.user, "checkin_checkout") || hasPerm(req.user, "view_bookings")) {
+      arrivals = await query(
+        `SELECT b.*, u.full_name AS customer_name, r.number AS room_number
+         FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
+         WHERE b.status IN ('PENDING', 'CONFIRMED') AND b.check_in = ?
+         ORDER BY b.created_at DESC`,
+        [today]
+      );
+      departures = await query(
+        `SELECT b.*, u.full_name AS customer_name, r.number AS room_number
+         FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
+         WHERE b.status = 'CHECKED_IN' AND b.check_out <= ?
+         ORDER BY b.check_out ASC`,
+        [today]
+      );
+    }
+
+    res.render("staff/dashboard", {
+      title: "Staff dashboard",
+      tasks,
+      profile,
+      arrivals,
+      departures,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function bookingList(req, res, next) {
+  try {
+    const q = String(req.query.q || "").trim();
+    let sql = `
+      SELECT b.*, u.full_name AS customer_name, r.number AS room_number
+      FROM bookings b
+      JOIN users u ON b.customer_id = u.id
+      JOIN rooms r ON b.room_id = r.id
+    `;
+    const params = [];
+    if (q) {
+      sql += " WHERE (b.reference LIKE ? OR u.full_name LIKE ? OR LOWER(r.number) = LOWER(?))";
+      params.push(`%${q}%`, `%${q}%`, q);
+    } else {
+      sql += " WHERE b.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')";
+    }
+    sql += " ORDER BY b.check_in ASC LIMIT 100";
+    const bookings = await query(sql, params);
+    res.render("staff/bookings", { title: "Bookings", bookings, q });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function bookingDetail(req, res, next) {
+  try {
+    const pk = parsePositiveInt(req.params.pk);
+    if (!pk) return res.status(404).render("errors/404");
+    const b = await queryOne(
+      `SELECT b.*, u.full_name AS customer_name, u.mobile AS customer_mobile,
+              r.number AS room_number, rt.name AS room_type_name
+       FROM bookings b
+       JOIN users u ON b.customer_id = u.id
+       JOIN rooms r ON b.room_id = r.id
+       JOIN room_types rt ON r.room_type_id = rt.id
+       WHERE b.id = ?`,
+      [pk]
+    );
+    if (!b) return res.status(404).render("errors/404");
+
+    const bill = await billingService.statement(b);
+    const payments = await query("SELECT * FROM payments WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
+    const refunds = await query("SELECT * FROM refunds WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
+    res.render("staff/booking_detail", {
+      title: b.reference,
+      b,
+      bill,
+      payFields: buildPaymentFields(),
+      payments,
+      refunds,
+      showBooking: false,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function bookingAction(req, res, next) {
+  try {
+    const pk = parsePositiveInt(req.params.pk);
+    if (!pk) return res.status(404).render("errors/404");
+    const action = req.params.action;
+    const needed = {
+      confirm: "checkin_checkout",
+      checkin: "checkin_checkout",
+      checkout: "checkin_checkout",
+      pay: "manage_payments",
+    };
+    if (!needed[action] || !hasPerm(req.user, needed[action])) {
+      return res.status(403).render("errors/403");
+    }
+    const obj = await queryOne("SELECT * FROM bookings WHERE id = ?", [pk]);
+    if (!obj) return res.status(404).render("errors/404");
+
+    try {
+      if (action === "confirm") {
+        await bookingService.confirmBooking(pk, req.user);
+      } else if (action === "checkin") {
+        await bookingService.checkIn(pk, req.user);
+      } else if (action === "checkout") {
+        await bookingService.checkOut(pk, req.user);
+      } else {
+        const amount = Number(req.body.amount);
+        const method = String(req.body.method || "").trim();
+        const reference = String(req.body.reference || "").trim();
+        if (!Number.isFinite(amount) || amount < 1 || !["UPI", "CARD", "CASH"].includes(method) || isCardNumberLike(reference)) {
+          throw new billingService.PaymentError("Enter a valid amount and reference.");
+        }
+        await billingService.recordPayment(pk, { amount, method, reference, verifiedBy: req.user });
+      }
+      await audit(req, `${action} on booking ${obj.reference}`);
+      req.flash("success", "Done.");
+    } catch (err) {
+      if (err instanceof bookingService.BookingError || err instanceof billingService.PaymentError) {
+        req.flash("error", err.message);
+      } else {
+        throw err;
+      }
+    }
+    return res.redirect(`/staff/bookings/${pk}/`);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function payments(req, res, next) {
+  try {
+    const list = await query(
+      `SELECT p.*, b.reference AS booking_reference, b.id AS booking_id, u.full_name AS customer_name
+       FROM payments p
+       JOIN bookings b ON p.booking_id = b.id
+       JOIN users u ON b.customer_id = u.id
+       WHERE p.status = 'PENDING' ORDER BY p.created_at DESC`
+    );
+    res.render("staff/payments", { title: "Payments awaiting verification", payments: list });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function paymentVerify(req, res, next) {
+  try {
+    const pk = parsePositiveInt(req.params.pk);
+    const result = req.params.result;
+    if (!["approve", "reject"].includes(result)) return res.status(403).render("errors/403");
+    if (!pk) return res.status(404).render("errors/404");
+    const existing = await queryOne("SELECT id FROM payments WHERE id = ?", [pk]);
+    if (!existing) return res.status(404).render("errors/404");
+
+    try {
+      await billingService.verifyPayment(pk, req.user, result === "approve");
+      await audit(req, `Payment ${pk} ${result}d`);
+      req.flash("success", "Payment updated.");
+    } catch (err) {
+      if (err instanceof billingService.PaymentError || err instanceof bookingService.BookingError) {
+        req.flash("error", err.message);
+      } else {
+        throw err;
+      }
+    }
+    return res.redirect("/staff/payments/");
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function rooms(req, res, next) {
+  try {
+    await bookingService.refreshReservations();
+    let allowed = [];
+    if (hasPerm(req.user, "update_room_status")) {
+      allowed = [...STAFF_ROOM_STATUSES];
+    } else {
+      if (hasPerm(req.user, "housekeeping")) allowed.push("AVAILABLE", "CLEANING");
+      if (hasPerm(req.user, "maintenance")) allowed.push("MAINTENANCE", "AVAILABLE");
+      allowed = [...new Set(allowed)];
+    }
+
+    if (req.method === "POST") {
+      const roomId = parsePositiveInt(req.body.room);
+      if (!roomId) return res.status(404).render("errors/404");
+      const room = await queryOne("SELECT * FROM rooms WHERE id = ?", [roomId]);
+      if (!room) return res.status(404).render("errors/404");
+
+      const status = String(req.body.status || "");
+      const limited = !hasPerm(req.user, "update_room_status");
+      const ownHolds = [
+        ...(hasPerm(req.user, "housekeeping") ? ["CLEANING"] : []),
+        ...(hasPerm(req.user, "maintenance") ? ["MAINTENANCE"] : []),
+      ];
+      if (!allowed.includes(status) || (limited && status === "AVAILABLE" && !ownHolds.includes(room.status))) {
+        return res.status(403).render("errors/403");
+      }
+      try {
+        await bookingService.setRoomStatus(room.id, status, req.user);
+        await audit(req, `Room ${room.number} set to ${status}`);
+        req.flash("success", `Room ${room.number} updated.`);
+      } catch (err) {
+        if (err instanceof bookingService.BookingError) {
+          req.flash("error", err.message);
+        } else {
+          throw err;
+        }
+      }
+      return res.redirect("/staff/rooms/");
+    }
+
+    const roomList = await query(
+      `SELECT r.*, rt.name AS room_type_name
+       FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
+       WHERE r.is_active = 1 ORDER BY r.number`
+    );
+    const myTaskRooms = await query(
+      "SELECT DISTINCT room_id FROM tasks WHERE assigned_to_id = ? AND status <> 'DONE' AND room_id IS NOT NULL",
+      [req.user.id]
+    );
+    const mine = new Set(myTaskRooms.map((t) => t.room_id));
+
+    return res.render("staff/rooms", {
+      title: "Rooms",
+      rooms: roomList,
+      allowed,
+      mine,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function tasks(req, res, next) {
+  try {
+    let whereSql = "1=1";
+    const params = [];
+    if (req.user.role === "STAFF") {
+      const kinds = [];
+      if (hasPerm(req.user, "housekeeping")) kinds.push("HOUSEKEEPING");
+      if (hasPerm(req.user, "maintenance")) kinds.push("MAINTENANCE");
+      if (kinds.length > 0) {
+        whereSql = `(t.assigned_to_id = ? OR t.kind IN (${kinds.map(() => "?").join(",")}))`;
+        params.push(req.user.id, ...kinds);
+      } else {
+        whereSql = "t.assigned_to_id = ?";
+        params.push(req.user.id);
+      }
+    }
+
+    if (req.method === "POST") {
+      const taskId = parsePositiveInt(req.body.task);
+      if (!taskId) return res.status(404).render("errors/404");
+      const task = await queryOne(
+        `SELECT t.*, r.status AS room_status FROM tasks t LEFT JOIN rooms r ON t.room_id = r.id WHERE (${whereSql}) AND t.id = ?`,
+        [...params, taskId]
+      );
+      if (!task) return res.status(404).render("errors/404");
+
+      const status = String(req.body.status || "");
+      if (TASK_STATUSES.includes(status)) {
+        const assignedId = task.assigned_to_id || req.user.id;
+        await query("UPDATE tasks SET status = ?, assigned_to_id = ? WHERE id = ?", [status, assignedId, task.id]);
+        await audit(req, `Task ${task.id} set to ${status}`);
+        if (status === "DONE" && task.kind === "HOUSEKEEPING" && task.room_id && task.room_status === "CLEANING") {
+          try {
+            await bookingService.setRoomStatus(task.room_id, "AVAILABLE", req.user);
+          } catch (err) {
+            if (err instanceof bookingService.BookingError) req.flash("error", err.message);
+            else throw err;
+          }
+        }
+      }
+      return res.redirect("/staff/tasks/");
+    }
+
+    const list = await query(
+      `SELECT t.*, r.number AS room_number, u.full_name AS assigned_name
+       FROM tasks t
+       LEFT JOIN rooms r ON t.room_id = r.id
+       LEFT JOIN users u ON t.assigned_to_id = u.id
+       WHERE ${whereSql}
+       ORDER BY t.created_at DESC LIMIT 100`,
+      params
+    );
+    return res.render("staff/tasks", {
+      title: "Tasks, housekeeping and maintenance",
+      tasks: list,
+      statuses: TASK_STATUSES,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function taskNew(req, res, next) {
+  try {
+    const roomsList = await query("SELECT id, number FROM rooms ORDER BY number");
+    let values = { kind: "GENERAL", title: "", details: "", room: "", priority: "NORMAL" };
+    const errors = {};
+
+    if (req.method === "POST") {
+      values = {
+        kind: String(req.body.kind || "").trim(),
+        title: String(req.body.title || "").trim().slice(0, 150),
+        details: String(req.body.details || "").trim(),
+        room: String(req.body.room || "").trim(),
+        priority: String(req.body.priority || "").trim(),
+      };
+      if (!TASK_KINDS.includes(values.kind)) errors.kind = ["Invalid task type."];
+      if (!values.title) errors.title = ["This field is required."];
+      if (!TASK_PRIORITIES.includes(values.priority)) errors.priority = ["Invalid priority."];
+      let roomId = null;
+      if (values.room) {
+        roomId = parsePositiveInt(values.room);
+        if (!roomId) errors.room = ["Select a valid room."];
+      }
+
+      if (Object.keys(errors).length === 0) {
+        const resInsert = await query(
+          "INSERT INTO tasks (kind, title, details, room_id, priority, status) VALUES (?, ?, ?, ?, ?, 'OPEN')",
+          [values.kind, values.title, values.details, roomId, values.priority]
+        );
+        await audit(req, `Raised task ${resInsert.insertId}: ${values.title}`);
+        req.flash("success", "Request logged.");
+        return res.redirect("/staff/tasks/");
+      }
+    }
+
+    const fields = normalizeFields(
+      [
+        {
+          name: "kind",
+          label: "Kind",
+          type: "select",
+          required: true,
+          options: TASK_KINDS.map((k) => ({ value: k, label: rules.formatDisplayDate ? k : k })).map((x) => ({
+            value: x.value,
+            label: x.value.charAt(0) + x.value.slice(1).toLowerCase(),
+          })),
+        },
+        { name: "title", label: "Title", type: "text", required: true, maxLength: 150 },
+        { name: "details", label: "Details", type: "textarea", rows: 3 },
+        {
+          name: "room",
+          label: "Room",
+          type: "select",
+          options: [{ value: "", label: "---------" }, ...roomsList.map((r) => ({ value: String(r.id), label: `Room ${r.number}` }))],
+        },
+        {
+          name: "priority",
+          label: "Priority",
+          type: "select",
+          required: true,
+          options: TASK_PRIORITIES.map((p) => ({ value: p, label: p.charAt(0) + p.slice(1).toLowerCase() })),
+        },
+      ],
+      values,
+      errors
+    );
+
+    return res.render("shared/form", {
+      title: "New maintenance or housekeeping request",
+      button: "Submit",
+      fields,
+      nonFieldErrors: [],
+      passwordLink: false,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function complaints(req, res, next) {
+  try {
+    if (req.method === "POST") {
+      const compId = parsePositiveInt(req.body.complaint);
+      if (!compId) return res.status(404).render("errors/404");
+      const obj = await queryOne("SELECT * FROM complaints WHERE id = ?", [compId]);
+      if (!obj) return res.status(404).render("errors/404");
+      const status = String(req.body.status || "");
+      if (COMPLAINT_STATUSES.includes(status)) {
+        const responseText = String(req.body.response || "").slice(0, 2000);
+        await query("UPDATE complaints SET status = ?, response = ? WHERE id = ?", [status, responseText, obj.id]);
+        await notify(
+          obj.customer_id,
+          `Your complaint '${obj.subject}' is ${status.toLowerCase().replace(/_/g, " ")}.`
+        );
+        await audit(req, `Complaint ${obj.id} set to ${status}`);
+      }
+      return res.redirect("/staff/complaints/");
+    }
+
+    const complaintList = await query(
+      `SELECT c.*, u.full_name AS customer_name, b.reference AS booking_reference
+       FROM complaints c
+       JOIN users u ON c.customer_id = u.id
+       LEFT JOIN bookings b ON c.booking_id = b.id
+       ORDER BY c.created_at DESC LIMIT 100`
+    );
+    const tickets = await query(
+      `SELECT st.*, u.full_name AS customer_name
+       FROM support_tickets st JOIN users u ON st.customer_id = u.id
+       ORDER BY st.created_at DESC LIMIT 100`
+    );
+    return res.render("staff/complaints", {
+      title: "Complaints and support",
+      complaints: complaintList,
+      statuses: COMPLAINT_STATUSES,
+      tickets,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function ticket(req, res, next) {
+  try {
+    const pk = parsePositiveInt(req.params.pk);
+    if (!pk) return res.status(404).render("errors/404");
+    const obj = await queryOne(
+      `SELECT st.*, u.full_name AS customer_name
+       FROM support_tickets st JOIN users u ON st.customer_id = u.id
+       WHERE st.id = ?`,
+      [pk]
+    );
+    if (!obj) return res.status(404).render("errors/404");
+
+    if (req.method === "POST") {
+      const msg = String(req.body.message || "").trim().slice(0, 2000);
+      if (msg) {
+        await query("INSERT INTO support_messages (ticket_id, sender_id, body) VALUES (?, ?, ?)", [
+          obj.id,
+          req.user.id,
+          msg,
+        ]);
+        const newStatus = req.body.close ? "CLOSED" : "ANSWERED";
+        await query("UPDATE support_tickets SET status = ? WHERE id = ?", [newStatus, obj.id]);
+        await notify(obj.customer_id, `New reply on ticket '${obj.subject}'.`);
+        await audit(req, `Replied to ticket ${pk}`);
+        return res.redirect(`/staff/tickets/${pk}/`);
+      }
+    }
+
+    const ticketMessages = await query(
+      `SELECT sm.*, u.full_name AS sender_name
+       FROM support_messages sm JOIN users u ON sm.sender_id = u.id
+       WHERE sm.ticket_id = ? ORDER BY sm.created_at ASC, sm.id ASC`,
+      [obj.id]
+    );
+    return res.render("shared/ticket", {
+      title: "Support ticket",
+      ticket: obj,
+      ticketMessages,
+      staffView: true,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function services(req, res, next) {
+  try {
+    if (req.method === "POST") {
+      const orderId = parsePositiveInt(req.body.order);
+      if (!orderId) return res.status(404).render("errors/404");
+      const order = await queryOne(
+        "SELECT * FROM service_orders WHERE id = ? AND status IN ('REQUESTED', 'IN_PROGRESS')",
+        [orderId]
+      );
+      if (!order) return res.status(404).render("errors/404");
+      const status = String(req.body.status || "");
+      if (SERVICE_ORDER_STATUSES.includes(status)) {
+        await query("UPDATE service_orders SET status = ? WHERE id = ?", [status, order.id]);
+        await audit(req, `Service order ${order.id} set to ${status}`);
+      }
+      return res.redirect("/staff/services/");
+    }
+
+    const orders = await query(
+      `SELECT so.*, b.reference AS booking_reference, r.number AS room_number, s.name AS service_name
+       FROM service_orders so
+       JOIN bookings b ON so.booking_id = b.id
+       JOIN rooms r ON b.room_id = r.id
+       JOIN services s ON so.service_id = s.id
+       ORDER BY so.created_at DESC LIMIT 100`
+    );
+    return res.render("staff/services", {
+      title: "Service requests",
+      orders,
+      statuses: SERVICE_ORDER_STATUSES,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = {
+  dashboard,
+  bookingList,
+  bookingDetail,
+  bookingAction,
+  payments,
+  paymentVerify,
+  rooms,
+  tasks,
+  taskNew,
+  complaints,
+  ticket,
+  services,
+};

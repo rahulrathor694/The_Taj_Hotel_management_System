@@ -1,0 +1,18 @@
+<%- include('../layouts/top', { heading: b.reference }) %>
+<p><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span> <a href="/panel/customers/<%= b.customer_id %>/"><%= b.customer_name %></a> · room <%= b.room_number %> (<%= b.room_type_name %>) · <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %> · <%= b.guests %> guest(s)</p>
+<div class="d-flex flex-wrap gap-2 mb-3">
+<% if (b.status === "PENDING") { %><form method="post" action="/panel/bookings/<%= b.id %>/confirm/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-navy">Confirm</button></form><% } %>
+<% if (b.status === "CONFIRMED") { %><form method="post" action="/panel/bookings/<%= b.id %>/checkin/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check in</button></form><% } %>
+<% if (b.status === "CHECKED_IN") { %><form method="post" action="/panel/bookings/<%= b.id %>/checkout/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><label class="me-2"><input type="checkbox" name="allow_due" value="1"> allow unpaid balance</label><button class="btn btn-gold">Check out</button></form><% } %>
+<% if (b.status === "PENDING" || b.status === "CONFIRMED") { %><form method="post" action="/panel/bookings/<%= b.id %>/cancel/" data-confirm="Cancel this booking?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><label class="me-2"><input type="checkbox" name="waive" value="1"> waive fee</label><button class="btn btn-outline-danger">Cancel</button></form><% } %>
+<a class="btn btn-outline-dark" href="/panel/bookings/<%= b.id %>/invoice/">Invoice PDF</a>
+<% if (b.status === "CHECKED_OUT" || b.status === "CANCELLED") { %><form method="post" action="/panel/bookings/<%= b.id %>/issue/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-outline-dark">Issue final invoice</button></form><% } %>
+</div>
+<div class="row g-4"><div class="col-xl-6"><%- include('../partials/bill', { bill }) %><h2 class="h5 mt-3">Payments and refunds</h2><%- include('../partials/paymentsTable', { payments, refunds, showBooking: false }) %></div>
+<div class="col-xl-6">
+<% if (bill.balance > 0) { %><form method="post" action="/panel/bookings/<%= b.id %>/pay/" class="card card-body mb-3"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><h2 class="h5">Record payment received (full or part)</h2><%- include('../partials/formFields', { fields: payFields }) %><button class="btn btn-navy">Record</button></form><% } %>
+<% if (bill.net_paid > 0) { %><form method="post" action="/panel/bookings/<%= b.id %>/refund/" class="card card-body mb-3" data-confirm="Record this refund?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><h2 class="h5">Record refund</h2><p class="small">Send the money first; this only records it.</p><%- include('../partials/formFields', { fields: refundFields }) %><button class="btn btn-outline-danger">Record refund</button></form><% } %>
+<% if (b.status === "PENDING" || b.status === "CONFIRMED") { %><form method="post" action="/panel/bookings/<%= b.id %>/modify/" class="card card-body"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><h2 class="h5">Change booking / assign room</h2><%- include('../partials/formFields', { fields: modifyFields }) %><button class="btn btn-navy">Update</button></form><% } %>
+</div></div>
+<h2 class="h5 mt-4">History</h2><ul><% for (const h of history) { %><li><%= formatDateTime(h.created_at) %> · <%= h.actor_name || 'System' %> · <%= h.action %></li><% } %></ul>
+<%- include('../layouts/bottom') %>

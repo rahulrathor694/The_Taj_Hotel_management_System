@@ -1,0 +1,16 @@
+<%- include('../layouts/top', { heading: 'Payments awaiting verification' }) %>
+<p>Approve only after confirming the money in the bank, terminal or cash drawer.</p>
+<div class="table-responsive"><table class="table"><thead><tr><th>Booking</th><th>Guest</th><th>Method</th><th>Reference</th><th>Amount</th><th></th></tr></thead><tbody>
+<% if (payments.length) { %>
+  <% for (const p of payments) { %>
+    <tr><td><a href="/staff/bookings/<%= p.booking_id %>/"><%= p.booking_reference %></a></td><td><%= p.customer_name %></td><td><%= displayLabel(p.method) %></td><td><%= p.reference %></td><td><%= inr(p.amount) %></td>
+    <td class="d-flex gap-1">
+      <form method="post" action="/staff/payments/<%= p.id %>/approve/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-sm btn-success">Approve</button></form>
+      <form method="post" action="/staff/payments/<%= p.id %>/reject/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline-danger">Reject</button></form>
+    </td></tr>
+  <% } %>
+<% } else { %>
+  <tr><td colspan="6">Nothing to verify.</td></tr>
+<% } %>
+</tbody></table></div>
+<%- include('../layouts/bottom') %>

@@ -1,0 +1,17 @@
+<%- include('../layouts/top', { heading: 'Service requests' }) %>
+<header class="page-intro"><div><p class="page-eyebrow">Guest services</p><h1>Service requests</h1><p>Review active requests and update their progress.</p></div></header>
+<div class="table-responsive"><table class="table"><thead><tr><th>Booking</th><th>Room</th><th>Service</th><th>Qty</th><th>Note</th><th>Status</th><th>Update</th></tr></thead><tbody>
+<% if (orders.length) { %>
+  <% for (const o of orders) { %>
+    <tr><td><%= o.booking_reference %></td><td><%= o.room_number %></td><td><%= o.service_name %></td><td><%= o.quantity %></td><td><%= o.note %></td>
+    <td><span class="badge text-bg-<%= badge(o.status) %>"><%= displayLabel(o.status) %></span></td><td>
+    <% if (o.status === "REQUESTED" || o.status === "IN_PROGRESS") { %>
+      <form method="post" class="d-flex gap-1"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="order" value="<%= o.id %>">
+      <select class="form-select form-select-sm" name="status" aria-label="New status for <%= o.service_name %>"><% for (const s of statuses) { %><option value="<%= s %>"><%= displayLabel(s) %></option><% } %></select><button class="btn btn-sm btn-navy">Update</button></form>
+    <% } else { %><span class="text-muted">Complete</span><% } %></td></tr>
+  <% } %>
+<% } else { %>
+  <tr><td colspan="7">No service requests at this time.</td></tr>
+<% } %>
+</tbody></table></div>
+<%- include('../layouts/bottom') %>

@@ -1,0 +1,7 @@
+<%- include('../layouts/top') %>
+<header class="page-intro"><div><p class="page-eyebrow">Guest account</p><h1>Bookings &amp; payments</h1><p>Check reservation dates, payment status, and previous transactions.</p></div><a class="btn btn-gold" href="/search/">Find a room</a></header>
+<section><div class="section-heading"><h2 class="h3">Your bookings</h2></div><div class="table-responsive"><table class="table"><thead><tr><th>Reference</th><th>Room</th><th>Dates</th><th>Total</th><th>Status</th></tr></thead><tbody>
+<% if (bookings.length) { %><% for (const b of bookings) { %><tr><td><a href="/account/bookings/<%= b.id %>/"><%= b.reference %></a></td><td><%= b.room_type_name %> <%= b.room_number %></td><td><%= formatDate(b.check_in) %> – <%= formatDate(b.check_out) %></td><td><%= inr(b.total) %></td><td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td></tr><% } %><% } else { %><tr><td colspan="5">No bookings yet. <a href="/search/">Search available rooms</a>.</td></tr><% } %>
+</tbody></table></div></section>
+<section><div class="section-heading"><div><h2 class="h3">Transaction history</h2><p>Payments and refunds recorded for your bookings</p></div></div><%- include('../partials/paymentsTable', { payments, refunds, showBooking: true }) %></section>
+<%- include('../layouts/bottom') %>

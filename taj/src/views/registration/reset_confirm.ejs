@@ -1,0 +1,14 @@
+<%- include('../layouts/top') %>
+<div class="card form-card mx-auto"><div class="card-body">
+  <h1 class="h3">Choose a new password</h1>
+  <% if (validlink) { %>
+    <form method="post">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <%- include('../partials/formFields', { fields }) %>
+      <button class="btn btn-gold">Continue</button>
+    </form>
+  <% } else { %>
+    <p>This link is no longer valid.</p>
+  <% } %>
+</div></div>
+<%- include('../layouts/bottom') %>

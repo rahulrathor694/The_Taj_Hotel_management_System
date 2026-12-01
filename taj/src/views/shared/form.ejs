@@ -1,0 +1,15 @@
+<%- include('../layouts/top') %>
+<% if (publicPage) { %>
+  <header class="page-intro"><div><p class="page-eyebrow">Hotel account</p><h1><%= title %></h1></div></header>
+<% } %>
+<div class="card form-card"><div class="card-body">
+<form method="post" enctype="multipart/form-data" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <% if (nonFieldErrors && nonFieldErrors.length) { %>
+    <div class="alert alert-danger"><% for (const err of nonFieldErrors) { %><div><%= err %></div><% } %></div>
+  <% } %>
+  <%- include('../partials/formFields', { fields }) %>
+  <button class="btn btn-gold"><%= button %></button>
+  <% if (passwordLink) { %><a class="btn btn-link" href="/password/">Change password</a><% } %>
+</form></div></div>
+<%- include('../layouts/bottom') %>

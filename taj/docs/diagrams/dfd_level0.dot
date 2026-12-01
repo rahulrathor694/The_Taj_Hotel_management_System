@@ -1,0 +1,7 @@
+digraph D { rankdir=LR; nodesep=0.5; ranksep=1.2; node [fontname="Helvetica",fontsize=11]; edge [fontname="Helvetica",fontsize=9];
+Customer [shape=box,style=filled,fillcolor="#c9a14a"]; Staff [shape=box,style=filled,fillcolor="#c9a14a"]; Admin [shape=box,style=filled,fillcolor="#c9a14a"];
+S [shape=circle,label="0\nHotel Booking\nand Management\nSystem"];
+Customer->S [label="registration, search, booking, payment details, feedback"];
+S->Customer [label="availability, booking status, invoice, replies"];
+Staff->S [label="check-in/out, room status, verification"]; S->Staff [label="arrivals, departures, tasks"];
+Admin->S [label="rooms, rates, staff, settings, expenses"]; S->Admin [label="dashboard, reports, logs"]; }

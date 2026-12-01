@@ -1,0 +1,9 @@
+digraph D { rankdir=LR; nodesep=0.5; ranksep=1.2; node [fontname="Helvetica",fontsize=11]; edge [fontname="Helvetica",fontsize=9];
+Customer [shape=box,style=filled,fillcolor="#c9a14a"]; Staff [shape=box,style=filled,fillcolor="#c9a14a"]; Admin [shape=box,style=filled,fillcolor="#c9a14a"];
+node [shape=ellipse]; P1 [label="1 Accounts and\naccess control"]; P2 [label="2 Room search\nand booking"]; P3 [label="3 Front desk and\nhousekeeping"]; P4 [label="4 Billing and\npayments"]; P5 [label="5 Feedback and\nsupport"]; P6 [label="6 Administration\nand reporting"];
+node [shape=cylinder]; D1 [label="D1 users, staff, customers"]; D2 [label="D2 rooms"]; D3 [label="D3 bookings"]; D4 [label="D4 invoices, payments, refunds"]; D5 [label="D5 reviews, tickets, complaints"]; D6 [label="D6 inventory, expenses, logs"];
+Customer->P1 [label="credentials"]; P1->D1; Customer->P2 [label="dates, guests"]; D2->P2; P2->D3; P2->Customer [label="confirmation"];
+Staff->P3 [label="actions"]; D3->P3; P3->D2 [label="status"]; P3->D3;
+Customer->P4 [label="reference"]; Staff->P4 [label="verification"]; D3->P4; P4->D4; P4->Customer [label="invoice PDF"];
+Customer->P5; P5->D5; Staff->P5 [label="replies"];
+Admin->P6; P6->D2 [label="rooms, rates"]; P6->D6; D3->P6; D4->P6; D5->P6; P6->Admin [label="reports"]; }

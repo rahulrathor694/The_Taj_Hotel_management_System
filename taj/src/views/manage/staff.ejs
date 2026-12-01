@@ -1,0 +1,13 @@
+<%- include('../layouts/top', { heading: 'Staff' }) %>
+<p><a class="btn btn-gold" href="/panel/staff/add/">Add staff</a> <a class="btn btn-outline-dark" href="/panel/activity/">Staff activity</a> <a class="btn btn-outline-dark" href="/panel/reports/?kind=staff">Staff report</a></p>
+<div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Department</th><th>Salary</th><th>Permissions</th><th>Account</th><th></th></tr></thead><tbody>
+<% if (staff.length) { %>
+  <% for (const s of staff) { %>
+    <tr><td><%= s.full_name %><br><small><%= s.email %></small></td><td><%= displayLabel(s.department) %></td><td><%= inr(s.salary) %></td><td><% for (const x of s.permissions) { %><span class="chip"><%= x %></span><% } %></td><td><%= s.is_active ? "Active" : "Disabled" %></td>
+    <td><a href="/panel/staff/<%= s.id %>/">Edit</a> · <a href="/panel/activity/?q=<%= encodeURIComponent(s.email) %>">Activity</a></td></tr>
+  <% } %>
+<% } else { %>
+  <tr><td colspan="6">No staff.</td></tr>
+<% } %>
+</tbody></table></div>
+<%- include('../layouts/bottom') %>

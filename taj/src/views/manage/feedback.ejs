@@ -1,0 +1,21 @@
+<%- include('../layouts/top', { heading: 'Reviews and satisfaction' }) %>
+<p>Average rating: <strong><%= summary.avg !== null ? summary.avg.toFixed(1) : "—" %></strong> from <%= summary.n %> review(s). Unresolved complaints: <a href="/staff/complaints/"><%= openComplaints %></a></p>
+<div class="chart-small mb-3"><canvas id="ratings"></canvas></div>
+<script id="chart-data" type="application/json"><%- JSON.stringify(chart) %></script>
+<% if (reviews.length) { %>
+  <% for (const r of reviews) { %>
+    <div class="card mb-2"><div class="card-body"><span class="gold"><%= stars(r.rating) %></span> <%= displayLabel(r.kind) %> · <%= r.customer_name %> · room <%= r.room_number %>
+    <p><%= r.comment %></p><% if (r.photo) { %><img class="thumb" src="<%= mediaUrl(r.photo) %>" alt="Guest photograph"><% } %>
+    <form method="post" class="row g-2"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="review" value="<%= r.id %>">
+      <div class="col-md-8"><input class="form-control" name="response" value="<%= r.response %>" placeholder="Reply"></div>
+      <div class="col-md-2"><label><input type="checkbox" name="published" value="1"<%= r.is_published ? ' checked' : '' %>> Published</label></div>
+      <div class="col-md-2"><button class="btn btn-navy w-100">Save</button></div>
+    </form></div></div>
+  <% } %>
+<% } else { %><p>No reviews yet.</p><% } %>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
+<script>
+const d = JSON.parse(document.getElementById('chart-data').textContent);
+new Chart(document.getElementById('ratings'), {type: 'bar', data: {labels: d.labels, datasets: [{label: 'Reviews', data: d.values, backgroundColor: '#c9a14a'}]}});
+</script>
+<%- include('../layouts/bottom') %>

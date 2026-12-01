@@ -1,0 +1,17 @@
+<%- include('../layouts/top', { heading: 'Bookings' }) %>
+<form class="row g-2 mb-3">
+  <div class="col-md-5"><input class="form-control" name="q" value="<%= q %>" placeholder="Reference, guest, email"></div>
+  <div class="col-md-3"><select class="form-select" name="status"><option value="">All statuses</option><% for (const s of statuses) { %><option value="<%= s %>"<%= s === status ? ' selected' : '' %>><%= displayLabel(s) %></option><% } %></select></div>
+  <div class="col-md-2"><button class="btn btn-navy w-100">Filter</button></div>
+  <div class="col-md-2"><a class="btn btn-gold w-100" href="/panel/bookings/new/">New booking</a></div>
+</form>
+<div class="table-responsive"><table class="table"><thead><tr><th>Reference</th><th>Guest</th><th>Room</th><th>Dates</th><th>Status</th><th>Total</th><th>Payment</th></tr></thead><tbody>
+<% if (rows.length) { %>
+  <% for (const item of rows) { const b = item.booking; const bill = item.bill; %>
+    <tr><td><a href="/panel/bookings/<%= b.id %>/"><%= b.reference %></a></td><td><%= b.customer_name %></td><td><%= b.room_number %></td><td><%= formatDate(b.check_in) %> – <%= formatDate(b.check_out) %></td><td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td><td><%= inr(bill.payable) %></td><td><span class="badge text-bg-<%= badge(bill.state) %>"><%= bill.state %></span></td></tr>
+  <% } %>
+<% } else { %>
+  <tr><td colspan="7">No bookings.</td></tr>
+<% } %>
+</tbody></table></div>
+<%- include('../layouts/bottom') %>

@@ -1,0 +1,32 @@
+<%- include('../layouts/top', { heading: 'Complaints and support' }) %>
+<header class="page-intro"><div><p class="page-eyebrow">Guest care</p><h1>Complaints and support</h1><p>Respond to concerns and keep support cases moving.</p></div></header>
+<section><div class="section-heading"><h2 class="h3">Complaints</h2></div>
+<div class="content-stack">
+<% if (complaints.length) { %>
+  <% for (const c of complaints) { %>
+    <article class="card"><div class="card-body">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><div><strong><%= c.subject %></strong><div class="text-muted small"><%= c.customer_name %><% if (c.booking_reference) { %> · <%= c.booking_reference %><% } %></div></div><span class="badge text-bg-<%= badge(c.status) %>"><%= displayLabel(c.status) %></span></div>
+      <p class="mt-3"><%= c.details %></p>
+      <form method="post" class="row g-2">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="complaint" value="<%= c.id %>">
+        <div class="col-md-7"><input class="form-control" name="response" value="<%= c.response %>" placeholder="Write a response" aria-label="Response to <%= c.subject %>"></div>
+        <div class="col-md-3"><select class="form-select" name="status" aria-label="Status for <%= c.subject %>"><% for (const s of statuses) { %><option value="<%= s %>"<%= s === c.status ? ' selected' : '' %>><%= displayLabel(s) %></option><% } %></select></div>
+        <div class="col-md-2"><button class="btn btn-navy w-100">Save</button></div>
+      </form>
+    </div></article>
+  <% } %>
+<% } else { %>
+  <div class="empty-state">There are no open complaints.</div>
+<% } %>
+</div></section>
+<section><div class="section-heading"><h2 class="h3">Support tickets</h2></div><ul class="list-group">
+<% if (tickets.length) { %>
+  <% for (const t of tickets) { %>
+    <li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2"><span><a href="/staff/tickets/<%= t.id %>/"><%= t.subject %></a><small class="d-block text-muted"><%= t.customer_name %></small></span><span class="badge text-bg-<%= badge(t.status) %>"><%= displayLabel(t.status) %></span></li>
+  <% } %>
+<% } else { %>
+  <li class="list-group-item">No support tickets.</li>
+<% } %>
+</ul></section>
+<%- include('../layouts/bottom') %>

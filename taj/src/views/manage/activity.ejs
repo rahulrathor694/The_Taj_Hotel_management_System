@@ -1,0 +1,10 @@
+<%- include('../layouts/top', { heading: 'Activity logs' }) %>
+<form class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="<%= q %>" placeholder="Email or action"><button class="btn btn-navy">Search</button></form>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th><th>IP</th></tr></thead><tbody>
+<% if (logs.length) { %>
+  <% for (const l of logs) { %><tr><td><%= formatDateTime(l.created_at, true) %></td><td><%= l.user_email || "—" %></td><td><%= l.user_role || "—" %></td><td><%= l.action %></td><td><%= l.ip %></td></tr><% } %>
+<% } else { %>
+  <tr><td colspan="5">No activity.</td></tr>
+<% } %>
+</tbody></table></div>
+<%- include('../layouts/bottom') %>

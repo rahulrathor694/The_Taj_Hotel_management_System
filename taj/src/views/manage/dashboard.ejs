@@ -1,0 +1,30 @@
+<%- include('../layouts/top', { heading: 'Admin dashboard' }) %>
+<div class="row g-3 mb-3">
+<% for (const [label, value] of moneyStats) { %><div class="col-md-4"><div class="stat stat-gold"><span><%= inr(value) %></span><%= label %></div></div><% } %>
+<% for (const [label, value] of stats) { %><div class="col-6 col-md-3"><div class="stat"><span><%= value %></span><%= label %></div></div><% } %>
+</div>
+<% if (pendingPayments) { %><div class="alert alert-warning"><%= pendingPayments %> payment(s) await verification. <a href="/staff/payments/">Review</a></div><% } %>
+<% if (lowStock.length) { %><div class="alert alert-danger">Low stock: <% lowStock.forEach((i, idx) => { %><%= i.name %> (<%= i.quantity %> <%= i.unit %>)<%= idx < lowStock.length - 1 ? ', ' : '' %><% }) %></div><% } %>
+<div class="row g-3">
+  <div class="col-lg-5"><div class="card card-body"><h2 class="h6">Net revenue, last 6 months (₹)</h2><canvas id="revenue"></canvas></div></div>
+  <div class="col-lg-4"><div class="card card-body"><h2 class="h6">Bookings created</h2><canvas id="volume"></canvas></div></div>
+  <div class="col-lg-3"><div class="card card-body"><h2 class="h6">Room status</h2><canvas id="status"></canvas></div></div>
+</div>
+<h2 class="h5 mt-4">Recent bookings <a class="btn btn-sm btn-gold" href="/panel/bookings/new/">New booking</a></h2>
+<ul class="list-group">
+<% if (recent.length) { %>
+  <% for (const b of recent) { %><li class="list-group-item"><a href="/panel/bookings/<%= b.id %>/"><%= b.reference %></a> · <%= b.customer_name %> · room <%= b.room_number %> · <%= displayLabel(b.status) %></li><% } %>
+<% } else { %>
+  <li class="list-group-item">No bookings yet.</li>
+<% } %>
+</ul>
+<script id="chart-data" type="application/json"><%- JSON.stringify(charts) %></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
+<script>
+const d = JSON.parse(document.getElementById('chart-data').textContent);
+const make = (id, type, labels, data, colors) => new Chart(document.getElementById(id), {type, data: {labels, datasets: [{data, backgroundColor: colors, borderColor: '#c9a14a'}]}, options: {plugins: {legend: {display: type === 'doughnut', position: 'bottom'}}}});
+make('revenue', 'bar', d.months, d.revenue, '#0b1f3a');
+make('volume', 'line', d.months, d.bookings, '#c9a14a');
+make('status', 'doughnut', d.roomLabels, d.roomCounts, ['#2e7d5b', '#1f4f8f', '#c9a14a', '#79b4c9', '#b4483c', '#8a8f98']);
+</script>
+<%- include('../layouts/bottom') %>

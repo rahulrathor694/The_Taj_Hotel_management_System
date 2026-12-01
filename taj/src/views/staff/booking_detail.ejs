@@ -1,0 +1,22 @@
+<%- include('../layouts/top', { heading: b.reference }) %>
+<p><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span> <%= b.customer_name %> · <%= b.customer_mobile %> · room <%= b.room_number %> · <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %> · <%= b.guests %> guest(s)</p>
+<% if (b.special_requests) { %><p>Requests: <%= b.special_requests %></p><% } %>
+<% if (can.checkin_checkout) { %><div class="d-flex gap-2 mb-3">
+<% if (b.status === "PENDING") { %><form method="post" action="/staff/bookings/<%= b.id %>/confirm/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-navy">Confirm</button></form><% } %>
+<% if (b.status === "CONFIRMED") { %><form method="post" action="/staff/bookings/<%= b.id %>/checkin/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check in</button></form><% } %>
+<% if (b.status === "CHECKED_IN") { %><form method="post" action="/staff/bookings/<%= b.id %>/checkout/" data-confirm="Check this guest out?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check out</button></form><% } %>
+</div><% } %>
+<% if (can.manage_payments || can.checkin_checkout) { %><%- include('../partials/bill', { bill }) %><% } %>
+<% if (can.manage_payments) { %>
+  <% if (bill.balance > 0) { %>
+    <form method="post" action="/staff/bookings/<%= b.id %>/pay/" class="form-card mt-3">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <h2 class="h5">Record money received</h2>
+      <%- include('../partials/formFields', { fields: payFields }) %>
+      <button class="btn btn-navy">Record as received</button>
+    </form>
+  <% } %>
+  <h2 class="h5 mt-3">Payments</h2>
+  <%- include('../partials/paymentsTable', { payments, refunds, showBooking: false }) %>
+<% } %>
+<%- include('../layouts/bottom') %>

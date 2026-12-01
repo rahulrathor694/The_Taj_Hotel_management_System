@@ -1,0 +1,14 @@
+<%- include('../layouts/top', { heading: c.full_name }) %>
+<p><%= c.email %> · <%= c.mobile %> · <%= c.is_active ? "Active" : "Disabled" %>
+<% if (profile) { %><br><%= profile.address %> <%= profile.city %> <%= profile.state %> <%= profile.pin_code %>
+<% if (profile.id_type) { %><br><%= displayLabel(profile.id_type) %> ending <%= profile.id_last4 %><% } %><% } %></p>
+<form method="post" data-confirm="Change account status?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-outline-danger"><%= c.is_active ? "Disable account" : "Enable account" %></button></form>
+<h2 class="h5 mt-3">Booking history</h2><ul>
+<% if (bookings.length) { %><% for (const b of bookings) { %><li><a href="/panel/bookings/<%= b.id %>/"><%= b.reference %></a> · room <%= b.room_number %> · <%= displayLabel(b.status) %> · <%= inr(b.total) %></li><% } %><% } else { %><li>None.</li><% } %>
+</ul>
+<h2 class="h5">Payment history</h2><%- include('../partials/paymentsTable', { payments, refunds, showBooking: true }) %>
+<h2 class="h5 mt-3">Feedback and complaints</h2><ul>
+<% for (const r of reviews) { %><li><%= stars(r.rating) %> <%= r.comment %></li><% } %>
+<% for (const x of complaints) { %><li>Complaint: <%= x.subject %> (<%= displayLabel(x.status) %>)</li><% } %>
+</ul>
+<%- include('../layouts/bottom') %>

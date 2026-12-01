@@ -1,0 +1,12 @@
+<table class="table table-sm mb-2">
+<% for (const line of bill.lines) { %><tr><td><%= line.label %></td><td class="text-end"><%= inr(line.amount) %></td></tr><% } %>
+<tr><td>Discount</td><td class="text-end">− <%= inr(bill.discount) %></td></tr>
+<tr><td>CGST</td><td class="text-end"><%= inr(bill.cgst) %></td></tr>
+<tr><td>SGST</td><td class="text-end"><%= inr(bill.sgst) %></td></tr>
+<tr class="fw-bold"><td>Total payable</td><td class="text-end"><%= inr(bill.payable) %></td></tr>
+<tr><td>Paid (verified, less refunds)</td><td class="text-end"><%= inr(bill.net_paid) %></td></tr>
+<tr><td>Awaiting verification</td><td class="text-end"><%= inr(bill.pending) %></td></tr>
+<tr class="fw-bold"><td>Balance due</td><td class="text-end"><%= inr(bill.balance) %></td></tr>
+<% if (bill.refund_due) { %><tr class="text-danger"><td>Refund due</td><td class="text-end"><%= inr(bill.refund_due) %></td></tr><% } %>
+</table>
+<span class="badge text-bg-<%= badge(bill.state) %>"><%= bill.state %></span>

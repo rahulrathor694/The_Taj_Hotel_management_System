@@ -1,0 +1,5 @@
+node_modules/
+.env
+public/uploads/reviews/*
+!public/uploads/.gitkeep
+*.log

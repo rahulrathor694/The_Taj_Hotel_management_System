@@ -1,0 +1,12 @@
+<%- include('../layouts/top', { heading: 'Notifications' }) %>
+<header class="page-intro"><div><p class="page-eyebrow">Account</p><h1>Notifications</h1><p>Recent updates about your account and hotel activity.</p></div></header>
+<ul class="list-group">
+<% if (items.length) { %>
+  <% for (const n of items) { %>
+    <li class="list-group-item<%= !n.is_read ? ' fw-semibold' : '' %>"><%= n.message %> <small class="text-muted"><%= formatDateTime(n.created_at) %></small></li>
+  <% } %>
+<% } else { %>
+  <li class="list-group-item">No notifications.</li>
+<% } %>
+</ul>
+<%- include('../layouts/bottom') %>
