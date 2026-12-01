@@ -18,7 +18,6 @@ const {
 const { normalizeFields, buildSearchFormData } = require("../src/utils/formHelpers");
 const { badgeClass, displayLabel, STAFF_PERMISSIONS } = require("../src/config/constants");
 const { convertSqlToPostgres } = require("../src/config/database");
-const higgsfield = require("../src/services/higgsfieldService");
 
 describe("Password hashing & action tokens", () => {
   it("hashes and verifies passwords", async () => {
@@ -95,7 +94,7 @@ describe("Form helpers & constants", () => {
   });
 });
 
-describe("Postgres SQL converter & Higgsfield service", () => {
+describe("Postgres SQL converter", () => {
   it("converts MySQL placeholders, NOW(6), and INSERT IGNORE to Postgres", () => {
     const sel = convertSqlToPostgres("SELECT * FROM users WHERE email = ? AND is_active = ?");
     assert.equal(sel.text, "SELECT * FROM users WHERE email = $1 AND is_active = $2");
@@ -107,9 +106,5 @@ describe("Postgres SQL converter & Higgsfield service", () => {
 
     const ts = convertSqlToPostgres("UPDATE users SET last_login = NOW(6) WHERE id = ?");
     assert.equal(ts.text, "UPDATE users SET last_login = NOW() WHERE id = $1");
-  });
-
-  it("exposes profile animation presets", () => {
-    assert.ok(higgsfield.ANIMATION_PRESETS.length >= 3);
   });
 });

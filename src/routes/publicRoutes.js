@@ -14,7 +14,6 @@ router.get("/gallery/", pub.makeSectionHandler("gallery"));
 router.get("/contact/", pub.contact);
 router.get("/reviews/", pub.reviews);
 router.get("/faq/", pub.faq);
-router.post("/chat/", pub.chat);
 router.get("/health", pub.health);
 
 module.exports = router;

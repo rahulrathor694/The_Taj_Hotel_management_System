@@ -373,46 +373,36 @@ function passwordResetComplete(req, res) {
   res.render("registration/reset_complete", { title: "Password updated" });
 }
 
+const PROFILE_PRESETS = [
+  { id: "aurora-gold", name: "Aurora Gold" },
+  { id: "ivory-cal", name: "Ivory Calm" },
+  { id: "midnight-blue", name: "Midnight Blue" },
+];
+
 function profileMotionGet(req, res) {
-  const { ANIMATION_PRESETS, isConfigured } = require("../services/higgsfieldService");
   res.render("account/profile_motion", {
-    title: "Animated profile",
-    presets: ANIMATION_PRESETS,
-    higgsfieldConfigured: isConfigured(),
+    title: "Profile appearance",
+    presets: PROFILE_PRESETS,
     activePreset: (req.session && req.session.profilePreset) || "aurora-gold",
   });
 }
 
 async function profileMotionPost(req, res, next) {
   try {
-    const { ANIMATION_PRESETS, generateProfileMotion } = require("../services/higgsfieldService");
     const preset = String(req.body.preset || "aurora-gold");
-    const validPreset = ANIMATION_PRESETS.some((p) => p.id === preset) ? preset : "aurora-gold";
+    const validPreset = PROFILE_PRESETS.some((p) => p.id === preset) ? preset : "aurora-gold";
     req.session.profilePreset = validPreset;
 
-    const action = String(req.body.action || "save");
     const avatarUrl = String(req.body.avatar_url || "").trim().slice(0, 500);
-    let animationUrl = String(req.body.animation_url || "").trim().slice(0, 500);
-
-    if (action === "higgsfield") {
-      const prompt = String(req.body.prompt || "").trim();
-      const result = await generateProfileMotion({ prompt, imageUrl: avatarUrl });
-      if (result.ok && result.videoUrl) {
-        animationUrl = result.videoUrl;
-        req.flash("success", "Higgsfield motion portrait generated and linked to your profile.");
-      } else {
-        req.flash("info", `${result.message} Activated '${validPreset}' luxury motion animation on your profile.`);
-      }
-    } else {
-      req.flash("success", "Profile animation settings saved.");
-    }
+    const animationUrl = String(req.body.animation_url || "").trim().slice(0, 500);
 
     await query("UPDATE users SET avatar_url = ?, animation_url = ? WHERE id = ?", [
       avatarUrl,
       animationUrl,
       req.user.id,
     ]);
-    await audit(req, `Updated animated profile (${validPreset})`);
+    req.flash("success", "Profile appearance settings saved.");
+    await audit(req, `Updated profile appearance (${validPreset})`);
     return res.redirect("/profile/motion/");
   } catch (err) {
     return next(err);

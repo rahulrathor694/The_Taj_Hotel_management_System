@@ -48,10 +48,6 @@ const config = {
     bucket: process.env.SUPABASE_STORAGE_BUCKET || "taj-media",
   },
 
-  higgsfield: {
-    credentials: process.env.HF_CREDENTIALS || "",
-  },
-
   emailVerification: envBool("EMAIL_VERIFICATION", false),
   email: {
     host: process.env.EMAIL_HOST || "",

@@ -1,4 +1,4 @@
-const { queryOne } = require("../config/database");
+const { queryOne, isDatabaseAvailable } = require("../config/database");
 const { STAFF_PERMISSIONS, badgeClass, displayLabel } = require("../config/constants");
 const { getSiteSettings } = require("../services/siteService");
 const { hasPerm } = require("./auth");
@@ -31,8 +31,6 @@ function nl2br(text) {
     .replace(/\r?\n/g, "<br>");
 }
 
-const { ANIMATION_PRESETS, isConfigured: isHiggsfieldConfigured } = require("../services/higgsfieldService");
-
 function getInitials(name) {
   const parts = String(name || "T")
     .trim()
@@ -63,7 +61,7 @@ async function injectLocals(req, res, next) {
     }
 
     let unread = 0;
-    if (user) {
+    if (user && isDatabaseAvailable) {
       const row = await queryOne("SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0", [user.id]);
       unread = Number(row?.cnt || 0);
     }
@@ -95,9 +93,6 @@ async function injectLocals(req, res, next) {
     res.locals.nl2br = nl2br;
     res.locals.initials = getInitials;
     res.locals.todayDisplay = rules.formatDisplayDate(rules.todayIso());
-    res.locals.higgsfieldEnabled = isHiggsfieldConfigured();
-    res.locals.animationPresets = ANIMATION_PRESETS;
-    res.locals.profilePreset = (req.session && req.session.profilePreset) || "aurora-gold";
     res.locals.title = site.hotel_name;
 
     return next();

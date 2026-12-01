@@ -1,6 +1,34 @@
-const { query, queryOne } = require("../config/database");
+const { query, queryOne, isDatabaseAvailable } = require("../config/database");
+
+const DEMO_SITE = {
+  id: 1,
+  hotel_name: "THE TAJ",
+  tagline: "An independent Indian retreat",
+  about: "THE TAJ is a fictional hotel created for an academic project.",
+  address: "12 Lake View Road",
+  city: "Udaipur",
+  state: "Rajasthan",
+  pin_code: "313001",
+  phone: "+91 90000 00000",
+  email: "stay@thetaj.example",
+  gstin: "",
+  latitude: 24.5854,
+  longitude: 73.7125,
+  upi_id: "",
+  gst_threshold: 7500,
+  gst_low: 5,
+  gst_high: 18,
+  service_gst: 5,
+  weekend_surcharge: 0,
+  free_cancel_hours: 48,
+  cancel_fee_percent: 50,
+  modify_hours: 24,
+  login_max_attempts: 5,
+  lockout_minutes: 15,
+};
 
 async function getSiteSettings(conn = null) {
+  if (!isDatabaseAvailable) return DEMO_SITE;
   let row = await queryOne("SELECT * FROM site_settings WHERE id = 1", [], conn);
   if (!row) {
     await query(
@@ -21,7 +49,7 @@ async function getSiteSettings(conn = null) {
     );
     row = await queryOne("SELECT * FROM site_settings WHERE id = 1", [], conn);
   }
-  return row;
+  return row || DEMO_SITE;
 }
 
 module.exports = { getSiteSettings };

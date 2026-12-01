@@ -49,4 +49,4 @@ Roles and permissions are stored as `users.role` and `staff.permissions` (JSON),
 See README section 6 and the test status at the top of the README.
 
 ## Future scope
-Payment gateway integration, multi-room bookings, online identity verification, SMS/WhatsApp notices, channel-manager integration, AI assistant, production deployment.
+Payment gateway integration, multi-room bookings, online identity verification, SMS/WhatsApp notices, channel-manager integration, production deployment.

@@ -1,5 +1,16 @@
+const { checkConnection } = require("../src/config/database");
 const { createApp } = require("../src/app");
 
-const app = createApp();
+let appPromise = null;
 
-module.exports = app;
+async function getApp() {
+  if (!appPromise) {
+    appPromise = checkConnection().then(() => createApp());
+  }
+  return appPromise;
+}
+
+module.exports = async (req, res) => {
+  const app = await getApp();
+  return app(req, res);
+};

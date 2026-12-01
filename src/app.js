@@ -1,7 +1,7 @@
 const express = require("express");
 const session = require("express-session");
 const env = require("./config/env");
-const { getPool } = require("./config/database");
+const { getPool, isDatabaseAvailable } = require("./config/database");
 const { loadUser } = require("./middleware/auth");
 const { globalCsrfMiddleware } = require("./middleware/csrf");
 const { injectLocals } = require("./middleware/locals");
@@ -9,6 +9,13 @@ const { errorHandler, notFoundHandler } = require("./middleware/errorHandler");
 const routes = require("./routes");
 
 function buildSessionStore() {
+  // On Vercel (or when DB is offline) use the built-in in-memory store so the
+  // website always renders. Full login/session persistence needs a database.
+  if (env.isVercel || !isDatabaseAvailable) {
+    console.warn("Using in-memory session store (database not connected).");
+    return undefined;
+  }
+
   if (env.dbEngine === "postgres") {
     const PgSession = require("connect-pg-simple")(session);
     const store = new PgSession({
@@ -19,10 +26,7 @@ function buildSessionStore() {
     store.on?.("error", (err) => console.error("Session store error:", err.message));
     return store;
   }
-  if (env.isVercel) {
-    console.warn("DATABASE_URL not set on Vercel; falling back to in-memory session store.");
-    return undefined;
-  }
+
   const MySQLStore = require("express-mysql-session")(session);
   return new MySQLStore(
     {

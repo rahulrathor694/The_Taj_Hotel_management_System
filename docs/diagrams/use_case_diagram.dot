@@ -4,7 +4,6 @@ u0 [shape=ellipse,label="Browse rooms and facilities"];
 Visitor -> u0;
 u1 [shape=ellipse,label="Search availability"];
 Visitor -> u1;
-u2 [shape=ellipse,label="Ask FAQ assistant"];
 Visitor -> u2;
 u3 [shape=ellipse,label="Register"];
 Visitor -> u3;
