@@ -5,3 +5,7 @@ node_modules/
 .venv/
 .vercel/
 *.log
+
+# Local development databases
+*.sqlite3
+*.db
