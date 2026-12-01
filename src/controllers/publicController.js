@@ -60,11 +60,16 @@ async function home(req, res, next) {
   try {
     const today = rules.todayIso();
     const usingDemo = !isDatabaseAvailable;
+    const defaultBanner = {
+      image: "/img/banner-titled.jpg",
+      title: "THE TAJ",
+      subtitle: "An independent Indian retreat",
+    };
     const banner = usingDemo
-      ? { image_path: "/img/palace.jpg", title: "THE TAJ", subtitle: "A royal stay, reimagined" }
-      : await queryOne(
+      ? defaultBanner
+      : (await queryOne(
           "SELECT * FROM gallery_images WHERE section = 'BANNER' AND is_active = 1 ORDER BY position, id LIMIT 1"
-        );
+        )) || defaultBanner;
     const rawRoomTypes = usingDemo
       ? DEMO_ROOM_TYPES
       : await query("SELECT * FROM room_types WHERE is_active = 1 ORDER BY price");
