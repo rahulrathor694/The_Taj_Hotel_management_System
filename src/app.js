@@ -1,7 +1,7 @@
 const express = require("express");
 const session = require("express-session");
 const env = require("./config/env");
-const { getPool, isDatabaseAvailable } = require("./config/database");
+const { getPool } = require("./config/database");
 const { loadUser } = require("./middleware/auth");
 const { globalCsrfMiddleware } = require("./middleware/csrf");
 const { injectLocals } = require("./middleware/locals");
@@ -9,34 +9,36 @@ const { errorHandler, notFoundHandler } = require("./middleware/errorHandler");
 const routes = require("./routes");
 
 function buildSessionStore() {
-  // On Vercel (or when DB is offline) use the built-in in-memory store so the
-  // website always renders. Full login/session persistence needs a database.
-  if (env.isVercel || !isDatabaseAvailable) {
-    console.warn("Using in-memory session store (database not connected).");
+  // On Vercel (or when DB is offline) use in-memory store so the site renders.
+  if (env.isVercel) {
+    console.warn("Using in-memory session store (Vercel).");
     return undefined;
   }
-
-  if (env.dbEngine === "postgres") {
-    const PgSession = require("connect-pg-simple")(session);
-    const store = new PgSession({
-      pool: getPool(),
-      tableName: "user_sessions",
-      createTableIfMissing: true,
-    });
-    store.on?.("error", (err) => console.error("Session store error:", err.message));
-    return store;
+  try {
+    if (env.dbEngine === "postgres") {
+      const PgSession = require("connect-pg-simple")(session);
+      const store = new PgSession({
+        pool: getPool(),
+        tableName: "user_sessions",
+        createTableIfMissing: true,
+      });
+      store.on?.("error", (err) => console.error("Session store error:", err.message));
+      return store;
+    }
+    const MySQLStore = require("express-mysql-session")(session);
+    return new MySQLStore(
+      {
+        clearExpired: true,
+        checkExpirationInterval: 15 * 60 * 1000,
+        expiration: 4 * 60 * 60 * 1000,
+        createDatabaseTable: true,
+      },
+      getPool()
+    );
+  } catch (err) {
+    console.warn("Session store init failed; using in-memory store.", err && err.message ? err.message : err);
+    return undefined;
   }
-
-  const MySQLStore = require("express-mysql-session")(session);
-  return new MySQLStore(
-    {
-      clearExpired: true,
-      checkExpirationInterval: 15 * 60 * 1000,
-      expiration: 4 * 60 * 60 * 1000,
-      createDatabaseTable: true,
-    },
-    getPool()
-  );
 }
 
 function createApp() {
