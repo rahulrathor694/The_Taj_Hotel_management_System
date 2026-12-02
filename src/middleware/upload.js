@@ -9,7 +9,9 @@ const ALLOWED_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
 
 function createImageUploader(subfolder) {
-  const useMemory = env.isVercel && Boolean(getSupabaseAdmin());
+  // Vercel's function filesystem is read-only and is not persistent between invocations.
+  const useMemory = env.isVercel;
+  const supabase = useMemory ? getSupabaseAdmin() : null;
   const targetDir = path.join(env.uploadsDir, subfolder);
   if (!useMemory) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -52,8 +54,10 @@ function createImageUploader(subfolder) {
         if (!req.file) return next();
 
         if (useMemory && req.file.buffer) {
+          if (!supabase) {
+            return next(new Error("Image uploads require Supabase Storage on Vercel."));
+          }
           try {
-            const supabase = getSupabaseAdmin();
             const ext = path.extname(req.file.originalname || "").toLowerCase();
             const unique = crypto.randomBytes(6).toString("hex");
             const objectPath = `${subfolder}/${Date.now()}_${unique}${ext}`;
