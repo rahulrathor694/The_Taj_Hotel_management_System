@@ -1,3 +1,26 @@
 ﻿<%- include('../layouts/top', { heading: title }) %>
-<div class="card form-card mx-auto"><div class="card-body"><p class="page-eyebrow">Account security</p><h1 class="h3 mb-3">Choose a new password</h1><% if (validlink) { %><p class="text-muted">Choose a password you have not used before.</p><form method="post"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><%- include('../partials/formFields', { fields }) %><button class="btn btn-primary">Update password</button></form><% } else { %><p class="text-muted">This reset link is no longer valid.</p><a class="btn btn-outline-dark" href="/password-reset/">Request another link</a><% } %></div></div>
+<div class="auth-shell mx-auto" style="max-width: 440px;">
+  <section class="auth-card card shadow-sm border-0">
+    <div class="card-body p-4 p-md-5">
+      <div class="text-center mb-4">
+        <img class="auth-mark mb-3" src="/img/logo-mark.png" alt="<%= site.hotel_name %>" width="48" height="48">
+        <h1 class="h3 mb-2">Choose a new password</h1>
+        <% if (validlink) { %>
+          <p class="text-muted small mb-0">Choose a password you have not used before.</p>
+        <% } else { %>
+          <p class="text-muted small mb-0">This reset link is no longer valid.</p>
+        <% } %>
+      </div>
+      <% if (validlink) { %>
+        <form method="post">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <%- include('../partials/formFields', { fields }) %>
+          <button type="submit" class="btn btn-primary w-100 mt-2">Update password</button>
+        </form>
+      <% } else { %>
+        <a class="btn btn-outline-dark w-100" href="/password-reset/">Request another link</a>
+      <% } %>
+    </div>
+  </section>
+</div>
 <%- include('../layouts/bottom') %>

@@ -1,11 +1,13 @@
 const { queryOne } = require("../config/database");
+const { loadGrants, can } = require("../services/authorizationService");
+const { LEGACY } = require("../config/permissions");
 
 async function loadUser(req, res, next) {
   try {
     req.user = null;
     if (req.session && req.session.userId) {
       const user = await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [req.session.userId]);
-      if (user) {
+      if (user && req.session.authHash === user.password) {
         if (user.role === "STAFF") {
           const staff = await queryOne("SELECT * FROM staff WHERE user_id = ?", [user.id]);
           if (staff) {
@@ -21,9 +23,10 @@ async function loadUser(req, res, next) {
             user.staffProfile = staff;
           }
         }
+        await loadGrants(user);
         req.user = user;
       } else {
-        delete req.session.userId;
+        req.session.destroy(() => {});
       }
     }
     return next();
@@ -33,11 +36,8 @@ async function loadUser(req, res, next) {
 }
 
 function hasPerm(user, code) {
-  if (!user || !user.is_active) return false;
-  if (user.role === "ADMIN") return true;
-  if (user.role !== "STAFF") return false;
-  const perms = user.staffProfile ? user.staffProfile.permissions : [];
-  return perms.includes(code);
+  if (LEGACY[code]) return LEGACY[code].some((p) => can(user, p));
+  return can(user, code);
 }
 
 function requireRole(...roles) {

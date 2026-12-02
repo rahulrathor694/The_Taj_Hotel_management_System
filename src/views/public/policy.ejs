@@ -1,0 +1,29 @@
+<%- include('../layouts/top') %>
+<header class="page-intro">
+  <div>
+    <h1><%= title %></h1>
+    <p>Important terms and conditions for your stay.</p>
+  </div>
+</header>
+
+<div class="policy-layout">
+  <nav class="policy-nav" aria-label="Guest policies">
+    <a href="/policies/booking/">Booking Conditions</a>
+    <a href="/policies/cancellation/">Cancellation Policy</a>
+    <a href="/policies/check-in/">Check-In &amp; Check-Out</a>
+    <a href="/policies/accessibility/">Accessibility</a>
+    <a href="/policies/privacy/">Privacy Policy</a>
+    <a href="/policies/terms/">Terms &amp; Conditions</a>
+  </nav>
+  <article class="policy-body">
+    <%- nl2br(body) %>
+    <div class="support-callout mt-4">
+      <div>
+        <strong>Questions about this policy?</strong>
+        <p class="mb-0">Contact our reservations team prior to booking.</p>
+      </div>
+      <a class="btn btn-outline-dark" href="/contact/">Contact Us</a>
+    </div>
+  </article>
+</div>
+<%- include('../layouts/bottom') %>

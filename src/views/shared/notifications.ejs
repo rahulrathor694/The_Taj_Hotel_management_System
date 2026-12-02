@@ -1,12 +1,30 @@
 <%- include('../layouts/top', { heading: 'Notifications' }) %>
-<header class="page-intro"><div><p class="page-eyebrow">Account</p><h1>Notifications</h1><p>Recent updates about your account and hotel activity.</p></div></header>
-<ul class="list-group">
+<header class="page-intro">
+  <div>
+    <h1>Notifications</h1>
+    <p>Recent updates about your account and hotel activity.</p>
+  </div>
+</header>
 <% if (items.length) { %>
-  <% for (const n of items) { %>
-    <li class="list-group-item<%= !n.is_read ? ' fw-semibold' : '' %>"><%= n.message %> <small class="text-muted"><%= formatDateTime(n.created_at) %></small></li>
-  <% } %>
+  <div class="card">
+    <ul class="list-group list-group-flush">
+      <% for (const n of items) { %>
+        <li class="list-group-item d-flex justify-content-between align-items-start gap-3 py-3<%= !n.is_read ? ' fw-semibold' : '' %>">
+          <div>
+            <% if (!n.is_read) { %><span class="badge text-bg-primary me-2">New</span><% } %>
+            <span><%= n.message %></span>
+          </div>
+          <time class="text-muted small text-nowrap" datetime="<%= n.created_at %>"><%= formatDateTime(n.created_at) %></time>
+        </li>
+      <% } %>
+    </ul>
+  </div>
 <% } else { %>
-  <li class="list-group-item">No notifications.</li>
+  <div class="card">
+    <div class="card-body empty-state">
+      <h2 class="h5 mb-1">You&rsquo;re all caught up</h2>
+      <p class="text-muted mb-0">No notifications yet. Updates about your reservations, requests, and account activity will appear here.</p>
+    </div>
+  </div>
 <% } %>
-</ul>
 <%- include('../layouts/bottom') %>

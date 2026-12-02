@@ -13,6 +13,7 @@ function getTransporter() {
       auth: env.email.user ? { user: env.email.user, pass: env.email.password } : undefined,
     });
   } else {
+    if (env.production || !env.debug) throw new Error("SMTP delivery is not configured. Set EMAIL_HOST and sender credentials.");
     transporter = nodemailer.createTransport({
       streamTransport: true,
       newline: "unix",
@@ -30,7 +31,7 @@ async function sendMail({ to, subject, text }) {
     subject,
     text,
   });
-  if (!env.email.host && info.message) {
+  if (!env.email.host && env.debug && info.message) {
     console.log("=== EMAIL (Console Fallback) ===");
     console.log(info.message.toString());
     console.log("================================");

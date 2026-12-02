@@ -85,6 +85,11 @@ function getCrudSpecs(lookups) {
           errors.status = ["Occupied and Reserved are managed by check-in and bookings."];
         }
 
+        if (existing && status !== existing.status) errors.status = ["Change room status through Room Operations so operational checks are enforced."];
+        if (existing && (roomTypeId !== Number(existing.room_type_id) || isActive !== Number(existing.is_active))) {
+          const future = await queryOne("SELECT id FROM bookings WHERE room_id = ? AND status IN ('PENDING','CONFIRMED','CHECKED_IN') LIMIT 1", [existing.id]);
+          if (future) errors.room_type_id = ["A room with active reservations cannot be recategorized or deactivated."];
+        }
         if (Object.keys(errors).length) return { errors };
         if (existing) {
           await query("UPDATE rooms SET number = ?, floor = ?, room_type_id = ?, status = ?, is_active = ? WHERE id = ?", [
@@ -349,8 +354,8 @@ function getCrudSpecs(lookups) {
     tasks: {
       title: "Staff tasks",
       table: "tasks",
-      editable: true,
-      deletable: true,
+      editable: false,
+      deletable: false,
       uploadSubfolder: null,
       listQuery: `SELECT t.*, r.number AS room_number, u.full_name AS assigned_name
                   FROM tasks t LEFT JOIN rooms r ON t.room_id = r.id LEFT JOIN users u ON t.assigned_to_id = u.id`,
@@ -385,6 +390,12 @@ function getCrudSpecs(lookups) {
         if (!TASK_KINDS.includes(kind)) errors.kind = ["Invalid type."];
         if (!TASK_PRIORITIES.includes(priority)) errors.priority = ["Invalid priority."];
         if (!TASK_STATUSES.includes(status)) errors.status = ["Invalid status."];
+        if (status !== "OPEN") errors.status = ["New tasks start open. Use the task workflow for progress and inspection."];
+        if (existing) errors.status = ["Use the task workflow for all updates."];
+        if (assignedId) {
+          const employee = await queryOne("SELECT s.user_id FROM staff s JOIN users u ON s.user_id = u.id WHERE s.user_id = ? AND u.is_active = 1 AND s.department = ?", [assignedId, kind]);
+          if (!employee) errors.assigned_to_id = ["Choose an active employee in this task's department."];
+        }
         if (Object.keys(errors).length) return { errors };
         if (existing) {
           await query(
@@ -554,6 +565,7 @@ function getCrudSpecs(lookups) {
         if (!STOCK_KINDS.includes(kind)) errors.kind = ["Invalid type."];
         if (!Number.isInteger(qty) || qty < 1) errors.quantity = ["Quantity must be at least 1."];
         if (!date) errors.date = ["Required."];
+        if (!Number.isFinite(unitCost) || unitCost < 0) errors.unit_cost = ["Unit cost cannot be negative."];
         if (Object.keys(errors).length) return { errors };
 
         return withTransaction(async (conn) => {

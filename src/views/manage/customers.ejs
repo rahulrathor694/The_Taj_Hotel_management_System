@@ -1,5 +1,233 @@
-<%- include('../layouts/top', { heading: 'Customers' }) %>
-<header class="page-intro"><div><p class="page-eyebrow">Guest directory</p><h1>Customers</h1><p>Find a guest account and review its stay history.</p></div></header>
-<form class="page-toolbar" method="get"><input class="form-control" name="q" value="<%= q %>" placeholder="Name, email, or mobile" aria-label="Search customers"><button class="btn btn-navy">Search customers</button></form>
-<div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Bookings</th><th>Account</th></tr></thead><tbody><% if (customers.length) { %><% for (const c of customers) { %><tr><td><a href="/panel/customers/<%= c.id %>/"><%= c.full_name %></a></td><td><%= c.email %></td><td><%= c.mobile %></td><td><%= c.n %></td><td><span class="account-state<%= c.is_active ? '' : ' is-disabled' %>"><%= c.is_active ? 'Active' : 'Disabled' %></span></td></tr><% } %><% } else { %><tr><td colspan="5">No customers match this search.</td></tr><% } %></tbody></table></div>
+<%- include('../layouts/top', { heading: 'Guests Management' }) %>
+<%
+  const guestList = Array.isArray(customers) ? customers : [];
+  const safeQ = typeof q !== 'undefined' ? String(q || '') : '';
+  const rawKpis = typeof kpis !== 'undefined' && kpis ? kpis : null;
+  const kpiData = {
+    totalGuests: rawKpis && rawKpis.totalGuests != null ? Number(rawKpis.totalGuests) : guestList.length,
+    inHouseGuests: rawKpis && rawKpis.inHouseGuests != null
+      ? Number(rawKpis.inHouseGuests)
+      : guestList.filter((c) => c.guest_status === 'IN_HOUSE' || c.current_stay).length,
+    upcomingArrivals: rawKpis && rawKpis.upcomingArrivals != null
+      ? Number(rawKpis.upcomingArrivals)
+      : guestList.filter((c) => c.guest_status === 'UPCOMING').length,
+    verifiedGuests: rawKpis && rawKpis.verifiedGuests != null
+      ? Number(rawKpis.verifiedGuests)
+      : guestList.filter((c) => Boolean(c.id_type && c.id_last4)).length,
+  };
+
+  const statusMeta = (st) => {
+    switch (st) {
+      case 'IN_HOUSE': return { label: 'In-House', cls: 'text-bg-primary' };
+      case 'UPCOMING': return { label: 'Upcoming', cls: 'text-bg-warning' };
+      case 'CHECKED_OUT': return { label: 'Checked Out', cls: 'text-bg-secondary' };
+      default: return { label: 'Registered', cls: 'text-bg-light border text-dark' };
+    }
+  };
+
+  const panelPayload = guestList.map((c) => ({
+    id: c.id,
+    full_name: c.full_name || '',
+    initials: initials(c.full_name || 'G'),
+    email: c.email || '',
+    mobile: c.mobile || '',
+    is_active: Boolean(c.is_active),
+    id_type: c.id_type || '',
+    id_last4: c.id_last4 || '',
+    verified: Boolean(c.id_type && c.id_last4),
+    address: c.address || '',
+    city: c.city || '',
+    state: c.state || '',
+    pin_code: c.pin_code || '',
+    total_stays: Number(c.total_stays != null ? c.total_stays : (c.n || 0)),
+    guest_status: c.guest_status || (c.current_stay ? 'IN_HOUSE' : 'REGISTERED'),
+    current_stay: c.current_stay || null,
+    recent_bookings: Array.isArray(c.recent_bookings) ? c.recent_bookings : [],
+  }));
+%>
+
+<style>
+  .gst-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .gst-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
+  .gst-avatar { width: 34px; height: 34px; border-radius: 999px; background: #e8f0ec; color: #1e3a2f; font-weight: 600; font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .gst-avatar-lg { width: 46px; height: 46px; font-size: 16px; }
+  .gst-panel { position: sticky; top: 16px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; }
+  .gst-panel-head { padding: 16px; border-bottom: 1px solid #e5e7eb; background: #fafaf8; display: flex; align-items: center; gap: 12px; }
+  .gst-tabs { display: flex; border-bottom: 1px solid #e5e7eb; background: #fff; padding: 0 12px; gap: 4px; }
+  .gst-tab { border: 0; background: transparent; padding: 10px 12px; font-size: 13px; font-weight: 500; color: #6b7280; border-bottom: 2px solid transparent; cursor: pointer; }
+  .gst-tab.is-active { color: #1e3a2f; border-bottom-color: #1e3a2f; font-weight: 600; }
+  .gst-panel-body { padding: 16px; }
+  .gst-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+  .gst-kv-label { display: block; font-size: 11.5px; color: #6b7280; margin-bottom: 2px; }
+  .gst-kv-val { font-size: 13.5px; font-weight: 500; color: #16201a; word-break: break-word; }
+  .gst-stay-box { background: #f6faf7; border: 1px solid #d5e4da; border-radius: 8px; padding: 12px; margin-top: 14px; }
+  .gst-booking-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  tr[data-guest-row].is-selected { background-color: #f4f7f5; }
+  @media (max-width: 1100px) {
+    .gst-layout { grid-template-columns: 1fr; }
+    .gst-panel { position: static; }
+  }
+  @media (max-width: 767px) {
+    .gst-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+
+<section class="rms-page">
+  <header class="page-intro">
+    <div>
+      <h1>Guests Management</h1>
+      <p>View, search and manage guest profiles, bookings and verification details.</p>
+    </div>
+  </header>
+
+  <section class="gst-kpi-grid" aria-label="Guests summary">
+    <article class="rms-kpi-card">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">Total Guests</span>
+        <strong class="rms-kpi-value"><%= kpiData.totalGuests %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--total" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      </span>
+    </article>
+
+    <article class="rms-kpi-card">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">In-House Guests</span>
+        <strong class="rms-kpi-value"><%= kpiData.inHouseGuests %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--occupied" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>
+      </span>
+    </article>
+
+    <article class="rms-kpi-card">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">Upcoming Arrivals</span>
+        <strong class="rms-kpi-value"><%= kpiData.upcomingArrivals %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--reserved" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      </span>
+    </article>
+
+    <article class="rms-kpi-card">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">Verified Guests</span>
+        <strong class="rms-kpi-value"><%= kpiData.verifiedGuests %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--available" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+    </article>
+  </section>
+
+  <form class="rms-filter-card" method="get" action="/panel/customers/">
+    <div class="rms-filter-bar">
+      <div class="rms-search-wrap">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="form-control" name="q" value="<%= safeQ %>" placeholder="Search guest name, email, phone or ID" aria-label="Search guests" data-guest-search>
+      </div>
+
+      <select class="form-select" style="width:auto;min-width:150px;" aria-label="Filter by guest status" data-guest-status-filter>
+        <option value="">All Status</option>
+        <option value="IN_HOUSE">In-House</option>
+        <option value="UPCOMING">Upcoming</option>
+        <option value="CHECKED_OUT">Checked Out</option>
+        <option value="REGISTERED">Registered</option>
+      </select>
+
+      <select class="form-select" style="width:auto;min-width:160px;" aria-label="Filter by verification" data-guest-verify-filter>
+        <option value="">All Verification</option>
+        <option value="verified">Verified</option>
+        <option value="unverified">Unverified</option>
+      </select>
+
+      <div class="d-flex align-items-center gap-2 ms-auto">
+        <button type="submit" class="btn btn-primary">Search</button>
+        <a href="/panel/customers/" class="btn btn-outline-secondary">Reset</a>
+      </div>
+    </div>
+  </form>
+
+  <div class="gst-layout">
+    <div class="surface">
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Guest Name</th>
+              <th>Contact</th>
+              <th>ID Proof</th>
+              <th>Status</th>
+              <th>Verification</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% if (guestList.length) { %>
+              <% guestList.forEach((c, idx) => {
+                const st = c.guest_status || (c.current_stay ? 'IN_HOUSE' : 'REGISTERED');
+                const meta = statusMeta(st);
+                const isVerified = Boolean(c.id_type && c.id_last4);
+                const searchBlob = [c.full_name, c.email, c.mobile, c.id_type, c.id_last4, c.city].filter(Boolean).join(' ').toLowerCase();
+              %>
+                <tr data-guest-row data-guest-id="<%= c.id %>" data-guest-search="<%= searchBlob %>" data-guest-search-text="<%= searchBlob %>" data-guest-status="<%= st %>" data-guest-verified="<%= isVerified ? 'verified' : 'unverified' %>">
+                  <td class="text-muted"><%= idx + 1 %></td>
+                  <td>
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="gst-avatar"><%= initials(c.full_name) %></span>
+                      <div class="min-w-0">
+                        <a href="/panel/customers/<%= c.id %>/" class="fw-semibold text-decoration-none d-block text-truncate"><%= c.full_name %></a>
+                        <small class="text-muted"><%= [c.city, c.state].filter(Boolean).join(', ') || (c.is_active ? 'Active account' : 'Disabled account') %></small>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="small fw-medium"><%= c.mobile || '—' %></div>
+                    <div class="small text-muted text-truncate" style="max-width:190px;"><%= c.email %></div>
+                  </td>
+                  <td>
+                    <% if (isVerified) { %>
+                      <span class="small fw-medium"><%= c.id_type %></span>
+                      <div class="small text-muted">&bull;&bull;&bull;&bull; <%= c.id_last4 %></div>
+                    <% } else { %>
+                      <span class="small text-muted">Not provided</span>
+                    <% } %>
+                  </td>
+                  <td><span class="badge <%= meta.cls %>"><%= meta.label %></span></td>
+                  <td>
+                    <% if (isVerified) { %>
+                      <span class="badge text-bg-success">Verified</span>
+                    <% } else { %>
+                      <span class="badge text-bg-light border text-dark">Pending</span>
+                    <% } %>
+                  </td>
+                  <td class="text-end">
+                    <button type="button" class="btn btn-sm btn-outline-dark" data-open-guest="<%= c.id %>" aria-label="View <%= c.full_name %> profile">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </td>
+                </tr>
+              <% }) %>
+            <% } else { %>
+              <tr>
+                <td colspan="7" class="text-center py-4 text-muted">No guests match this search.</td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <aside id="guest-detail-panel" class="gst-panel" aria-label="Guest Profile Panel">
+      <div class="gst-panel-body text-center text-muted py-5">
+        Select a guest to view their profile, current stay, and booking history.
+      </div>
+    </aside>
+  </div>
+</section>
+
+<script type="application/json" id="guests-panel-data"><%- JSON.stringify(panelPayload).replace(/</g, '\\u003c') %></script>
 <%- include('../layouts/bottom') %>

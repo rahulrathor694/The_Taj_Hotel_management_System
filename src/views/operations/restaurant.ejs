@@ -1,0 +1,345 @@
+<%- include('../layouts/top') %>
+<% if (user.role !== 'CUSTOMER') { %>
+<%- include('_restaurant_manager') %>
+<% } else { %>
+<%
+const availableMenu = menu.filter((i) => i.is_available);
+const activeTab = ((typeof tab !== 'undefined' ? tab : '') === 'room-service') || (typeof queryString === 'string' && queryString.includes('tab=room-service')) || (typeof currentPath === 'string' && currentPath.includes('room-service'));
+const diningCategories = ['Recommended', 'Indian', 'Continental', 'Chinese', 'Desserts', 'Beverages'];
+const rsCategories = ['All', 'Indian', 'Continental', 'Chinese', 'Desserts', 'Beverages'];
+const tomorrow = new Date(Date.now() + 86400000);
+const defaultDate = tomorrow.toISOString().slice(0, 10);
+const orderSteps = ['REQUESTED', 'PREPARING', 'READY', 'DELIVERED'];
+const orderStepLabels = ['Order Placed', 'Preparing', 'On the Way', 'Delivered'];
+%>
+
+<div class="cust-dining-tabs" role="tablist" aria-label="Dining and room service views">
+  <button type="button" class="cust-dining-tab <%= !activeTab ? 'is-active' : '' %>" role="tab" aria-selected="<%= !activeTab ? 'true' : 'false' %>" data-cust-dining-tab="dining">Dining &amp; Restaurant</button>
+  <button type="button" class="cust-dining-tab <%= activeTab ? 'is-active' : '' %>" role="tab" aria-selected="<%= activeTab ? 'true' : 'false' %>" data-cust-dining-tab="room-service">Room Service</button>
+</div>
+
+<!-- =========================================================
+     VIEW 1: DINING & RESTAURANT (Image 4)
+     ========================================================= -->
+<section id="cust-view-dining" data-cust-panel="dining" <%= activeTab ? 'hidden' : '' %>>
+  <div class="cust-dining-hero">
+    <div class="cust-dining-hero-copy">
+      <span class="cust-dining-eyebrow">Signature Fine Dining</span>
+      <h1>The Taj Restaurant</h1>
+      <p>Experience royal Indian flavours, seasonal coastal specialities, and classic continental cuisine crafted by our master chefs.</p>
+      <div class="cust-dining-meta">
+        <span><strong>Hours:</strong> 07:00 AM – 11:00 PM IST</span>
+        <span><strong>Location:</strong> Lobby Level, Heritage Wing</span>
+      </div>
+    </div>
+    <div class="cust-dining-hero-media">
+      <img src="/img/cust-dining.jpg" alt="The Taj Restaurant dining room">
+    </div>
+  </div>
+
+  <div class="cust-dining-layout">
+    <div>
+      <div class="cust-dining-card">
+        <div class="cust-dining-card-head">
+          <h2>Our Menu</h2>
+          <span class="text-muted small"><%= availableMenu.length %> dishes available</span>
+        </div>
+
+        <div class="cust-cat-pills" role="group" aria-label="Menu categories">
+          <% diningCategories.forEach((cat, idx) => { %>
+            <button type="button" class="cust-cat-pill <%= idx === 0 ? 'is-active' : '' %>" data-dining-cat="<%= cat %>"><%= cat %></button>
+          <% }) %>
+        </div>
+
+        <% if (!availableMenu.length) { %>
+          <p class="text-muted mb-0">The restaurant menu is being updated. Please check back shortly.</p>
+        <% } else { %>
+          <div class="cust-menu-grid" id="cust-dining-menu-grid">
+            <% for (const item of availableMenu) { %>
+              <article class="cust-dish-card" data-dish-cat="<%= (item.category || '').toLowerCase() %>">
+                <div class="cust-dish-thumb">
+                  <img src="/img/cust-dish.jpg" alt="<%= item.name %>">
+                </div>
+                <div class="cust-dish-body">
+                  <span class="cust-dish-cat"><%= item.category || 'Special' %></span>
+                  <h3 class="cust-dish-name"><%= item.name %></h3>
+                  <div class="cust-dish-footer">
+                    <span class="cust-dish-price"><%= inr(item.price) %></span>
+                    <button type="button" class="btn btn-primary btn-sm" data-add-to-cart data-item-id="<%= item.id %>" data-item-name="<%= item.name %>" data-item-price="<%= Number(item.price) %>" data-switch-rs="true">+ Add</button>
+                  </div>
+                </div>
+              </article>
+            <% } %>
+          </div>
+          <p class="text-muted mt-3 mb-0" id="cust-dining-empty" hidden>No dishes found in this category.</p>
+        <% } %>
+      </div>
+    </div>
+
+    <div>
+      <div class="cust-dining-card">
+        <div class="cust-dining-card-head">
+          <h2>Reserve a Table</h2>
+        </div>
+        <% if (!tables.length) { %>
+          <p class="text-muted mb-0">No restaurant tables are currently open for online booking.</p>
+        <% } else { %>
+          <form method="post" id="cust-table-reserve-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="action" value="reserve">
+            <input type="hidden" name="starts_at" id="cust_res_starts_at">
+            <input type="hidden" name="ends_at" id="cust_res_ends_at">
+
+            <div class="mb-3">
+              <label class="form-label" for="cust_res_venue">Table</label>
+              <select class="form-select" id="cust_res_venue" name="venue_id" required>
+                <% for (const table of tables) { %>
+                  <option value="<%= table.id %>"><%= table.name %> · up to <%= table.capacity %> guests</option>
+                <% } %>
+              </select>
+            </div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-6">
+                <label class="form-label" for="cust_res_date">Date</label>
+                <input class="form-control" id="cust_res_date" type="date" value="<%= defaultDate %>" min="<%= new Date().toISOString().slice(0, 10) %>" required>
+              </div>
+              <div class="col-6">
+                <label class="form-label" for="cust_res_time">Time (IST)</label>
+                <input class="form-control" id="cust_res_time" type="time" value="19:30" required>
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label" for="cust_res_guests">Guests</label>
+              <input class="form-control" id="cust_res_guests" name="guests" type="number" min="1" max="10000" value="2" required>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label" for="cust_res_req">Dietary or seating notes</label>
+              <textarea class="form-control" id="cust_res_req" name="requirements" maxlength="2000" rows="2" placeholder="Window seating, allergies, celebration..."></textarea>
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100">Reserve Table</button>
+          </form>
+        <% } %>
+      </div>
+
+      <div class="cust-dining-card">
+        <div class="cust-dining-card-head">
+          <h3>My Reservations</h3>
+          <span class="text-muted small"><%= reservations.length %></span>
+        </div>
+        <% if (!reservations.length) { %>
+          <p class="text-muted mb-0">You have no table reservations yet.</p>
+        <% } else { %>
+          <div class="cust-res-list">
+            <% for (const r of reservations) { %>
+              <article class="cust-res-item">
+                <div class="cust-res-item-top">
+                  <div>
+                    <strong>#<%= r.id %> · <%= r.venue_name %></strong>
+                    <div class="small text-muted"><%= formatDateTime(r.starts_at) %> · <%= r.guests %> <%= Number(r.guests) === 1 ? 'guest' : 'guests' %></div>
+                  </div>
+                  <span class="badge text-bg-<%= badge(r.status) %>"><%= displayLabel(r.status) %></span>
+                </div>
+                <% if (r.requirements) { %>
+                  <p class="small text-muted mb-2"><%= r.requirements %></p>
+                <% } %>
+                <% if (r.status === 'PENDING' || r.status === 'CONFIRMED') { %>
+                  <form method="post" class="mt-2">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="action" value="reservation_status">
+                    <input type="hidden" name="reservation_id" value="<%= r.id %>">
+                    <input type="hidden" name="status" value="CANCELLED">
+                    <button type="submit" class="btn btn-outline-dark btn-sm">Cancel Reservation</button>
+                  </form>
+                <% } %>
+              </article>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =========================================================
+     VIEW 2: ROOM SERVICE (Image 5)
+     ========================================================= -->
+<section id="cust-view-room-service" data-cust-panel="room-service" <%= activeTab ? '' : 'hidden' %>>
+  <div class="cust-dining-hero cust-dining-hero--light">
+    <div class="cust-dining-hero-copy">
+      <span class="cust-dining-eyebrow">In-Room Dining</span>
+      <h1>Room Service</h1>
+      <p>Freshly prepared dishes delivered directly to your suite. All charges are settled at the hotel or added to your room folio.</p>
+      <div class="cust-rs-infostrip">
+        <div class="cust-rs-infoitem">
+          <span>Your Room</span>
+          <strong><%= activeStays.length ? ('Room ' + activeStays[0].room_number) : 'No active check-in' %></strong>
+        </div>
+        <div class="cust-rs-infoitem">
+          <span>Service Hours</span>
+          <strong>24 × 7</strong>
+        </div>
+        <div class="cust-rs-infoitem">
+          <span>Avg. Delivery Time</span>
+          <strong>20 – 30 mins</strong>
+        </div>
+      </div>
+    </div>
+    <div class="cust-dining-hero-media">
+      <img src="/img/cust-roomservice.jpg" alt="In-room dining service">
+    </div>
+  </div>
+
+  <div class="cust-dining-layout">
+    <div>
+      <div class="cust-dining-card">
+        <div class="cust-dining-card-head">
+          <h2>Food Menu</h2>
+          <div style="min-width: 220px;">
+            <label class="visually-hidden" for="cust-rs-search">Search dishes</label>
+            <input type="search" id="cust-rs-search" class="form-control form-control-sm" placeholder="Search dishes...">
+          </div>
+        </div>
+
+        <div class="cust-cat-pills" role="group" aria-label="Room service categories">
+          <% rsCategories.forEach((cat, idx) => { %>
+            <button type="button" class="cust-cat-pill <%= idx === 0 ? 'is-active' : '' %>" data-rs-cat="<%= cat %>"><%= cat %></button>
+          <% }) %>
+        </div>
+
+        <% if (!availableMenu.length) { %>
+          <p class="text-muted mb-0">No dishes are currently available for room service.</p>
+        <% } else { %>
+          <div class="cust-menu-grid" id="cust-rs-menu-grid">
+            <% for (const item of availableMenu) { %>
+              <article class="cust-dish-card" data-rs-dish data-dish-cat="<%= (item.category || '').toLowerCase() %>" data-dish-name="<%= item.name.toLowerCase() %>">
+                <div class="cust-dish-thumb">
+                  <img src="/img/cust-dish.jpg" alt="<%= item.name %>">
+                </div>
+                <div class="cust-dish-body">
+                  <span class="cust-dish-cat"><%= item.category || 'Special' %></span>
+                  <h3 class="cust-dish-name"><%= item.name %></h3>
+                  <div class="cust-dish-footer">
+                    <span class="cust-dish-price"><%= inr(item.price) %></span>
+                    <button type="button" class="btn btn-primary btn-sm" data-add-to-cart data-item-id="<%= item.id %>" data-item-name="<%= item.name %>" data-item-price="<%= Number(item.price) %>">+ Add</button>
+                  </div>
+                </div>
+              </article>
+            <% } %>
+          </div>
+          <p class="text-muted mt-3 mb-0" id="cust-rs-empty" hidden>No matching dishes found.</p>
+        <% } %>
+      </div>
+    </div>
+
+    <div>
+      <div class="cust-dining-card" id="cust-cart-card">
+        <div class="cust-dining-card-head">
+          <h2>Your Cart</h2>
+          <span class="text-muted small" id="cust-cart-count">0 items</span>
+        </div>
+
+        <form method="post" id="cust-rs-order-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="action" value="order">
+
+          <% if (activeStays.length) { %>
+            <div class="mb-3">
+              <label class="form-label" for="cust_rs_stay">Deliver to Room</label>
+              <select class="form-select" id="cust_rs_stay" name="booking_id" required>
+                <% for (const stay of activeStays) { %>
+                  <option value="<%= stay.id %>">Room <%= stay.room_number %> · <%= stay.reference %></option>
+                <% } %>
+              </select>
+            </div>
+          <% } else if (tables.length) { %>
+            <div class="mb-3">
+              <label class="form-label" for="cust_rs_table">Restaurant Table (No active room check-in)</label>
+              <select class="form-select" id="cust_rs_table" name="table_id" required>
+                <% for (const table of tables) { %>
+                  <option value="<%= table.id %>"><%= table.name %></option>
+                <% } %>
+              </select>
+            </div>
+          <% } else { %>
+            <p class="small text-muted">Room service requires an active checked-in stay.</p>
+          <% } %>
+
+          <div id="cust-cart-items" class="cust-cart-list">
+            <p class="text-muted small mb-0" id="cust-cart-empty">Your cart is empty. Add dishes from the menu.</p>
+          </div>
+          <div id="cust-cart-hidden-inputs"></div>
+
+          <div class="cust-cart-summary">
+            <span>Subtotal</span>
+            <span id="cust-cart-subtotal">₹0.00</span>
+          </div>
+          <p class="small text-muted mb-3">Prices exclude applicable service tax. Pay at Hotel.</p>
+
+          <button type="submit" class="btn btn-primary w-100" id="cust-place-order-btn" disabled>Place Order</button>
+        </form>
+      </div>
+
+      <div class="cust-dining-card">
+        <div class="cust-dining-card-head">
+          <h3>Order Tracking</h3>
+          <span class="text-muted small"><%= orders.length %></span>
+        </div>
+        <% if (!orders.length) { %>
+          <p class="text-muted mb-0">No room service or dining orders yet.</p>
+        <% } else { %>
+          <div class="cust-res-list">
+            <% for (const order of orders) { %>
+              <% const stepIdx = orderSteps.indexOf(order.status); %>
+              <article class="cust-res-item">
+                <div class="cust-res-item-top">
+                  <div>
+                    <strong>Order #<%= order.id %></strong>
+                    <div class="small text-muted"><%= order.booking_reference || order.table_name || 'Dining' %></div>
+                  </div>
+                  <span class="badge text-bg-<%= badge(order.status) %>"><%= displayLabel(order.status) %></span>
+                </div>
+
+                <% if (order.status !== 'CANCELLED') { %>
+                  <div class="cust-order-stepper" aria-label="Order progress">
+                    <% orderStepLabels.forEach((label, idx) => { %>
+                      <div class="cust-order-step <%= idx < stepIdx ? 'is-done' : (idx === stepIdx ? 'is-current' : '') %>"><%= label %></div>
+                    <% }) %>
+                  </div>
+                <% } %>
+
+                <ul class="small ps-3 mb-2">
+                  <% for (const line of order.lines) { %>
+                    <li><%= line.name %> × <%= line.quantity %> · <%= inr(Number(line.unit_price) * Number(line.quantity)) %></li>
+                  <% } %>
+                </ul>
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                  <strong class="small">Total: <%= inr(order.total) %></strong>
+                  <% if (!order.booking_id) { %>
+                    <a class="btn btn-outline-dark btn-sm" href="/operations/restaurant/orders/<%= order.id %>/bill/">View Bill</a>
+                  <% } %>
+                </div>
+
+                <% if (order.status === 'REQUESTED') { %>
+                  <form method="post" class="mt-2">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="action" value="order_status">
+                    <input type="hidden" name="order_id" value="<%= order.id %>">
+                    <input type="hidden" name="status" value="CANCELLED">
+                    <button type="submit" class="btn btn-outline-dark btn-sm">Cancel Order</button>
+                  </form>
+                <% } %>
+              </article>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</section>
+<% } %>
+<%- include('../layouts/bottom') %>

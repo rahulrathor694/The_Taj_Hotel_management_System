@@ -1,21 +1,25 @@
 <%- include('../layouts/top', { heading: 'Profile Appearance' }) %>
-<section class="profile-spotlight anim-<%= activePreset %> mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
-  <div class="d-flex align-items-center gap-3">
-    <span class="profile-avatar-wrap profile-avatar-wrap-lg anim-<%= activePreset %>">
-      <% if (user.avatar_url) { %>
-        <img class="profile-avatar-media" src="<%= user.avatar_url %>" alt="<%= user.full_name %>">
-      <% } else { %>
-        <span class="profile-avatar-initials"><%= initials(user.full_name) %></span>
-      <% } %>
-      <span class="profile-online-dot"></span>
-    </span>
-    <div>
-      <p class="page-eyebrow mb-1">Profile Preview · <%= displayLabel(user.role) %></p>
-      <h2 class="h3 mb-1"><%= user.full_name %></h2>
-      <p class="text-muted mb-0"><%= user.email %> · Appearance: <strong><%= activePreset %></strong></p>
+<% if (user && user.role === 'CUSTOMER') { %>
+  <%- include('../partials/accountTabs') %>
+<% } %>
+<section class="card mb-4">
+  <div class="card-body profile-spotlight anim-<%= activePreset %> d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div class="d-flex align-items-center gap-3">
+      <span class="profile-avatar-wrap profile-avatar-wrap-lg anim-<%= activePreset %>">
+        <% if (user.avatar_url) { %>
+          <img class="profile-avatar-media" src="<%= user.avatar_url %>" alt="<%= user.full_name %>">
+        <% } else { %>
+          <span class="profile-avatar-initials"><%= initials(user.full_name) %></span>
+        <% } %>
+        <span class="profile-online-dot"></span>
+      </span>
+      <div>
+        <p class="text-muted small mb-1"><%= displayLabel(user.role) %></p>
+        <h2 class="h4 mb-1"><%= user.full_name %></h2>
+        <p class="text-muted small mb-0"><%= user.email %> · Appearance: <strong><%= activePreset %></strong></p>
+      </div>
     </div>
   </div>
-  <span class="nav-pill nav-pill-gold">Luxury Theme Active</span>
 </section>
 
 <div class="card form-card"><div class="card-body">
@@ -35,7 +39,7 @@
       <input class="form-control" id="id_avatar_url" name="avatar_url" value="<%= user.avatar_url || '' %>" placeholder="https://...">
     </div>
     <div class="d-flex gap-2 flex-wrap">
-      <button class="btn btn-gold-luxury" type="submit" name="action" value="save">Save Appearance</button>
+      <button class="btn btn-primary" type="submit" name="action" value="save">Save Appearance</button>
     </div>
   </form>
 </div></div>

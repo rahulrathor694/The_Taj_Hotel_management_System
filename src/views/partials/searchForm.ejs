@@ -1,18 +1,34 @@
-<form method="get" action="/search/" class="search-bar row g-2">
-<% for (const field of form.fields) { %>
-  <div class="col-6 col-lg">
-    <label class="form-label small" for="<%= field.id %>"><%= field.label %></label>
-    <% if (field.type === 'select') { %>
-      <select class="form-select" id="<%= field.id %>" name="<%= field.name %>">
-        <% for (const opt of field.options) { %>
-          <option value="<%= opt.value %>" <%= String(field.value) === String(opt.value) ? 'selected' : '' %>><%= opt.label %></option>
-        <% } %>
-      </select>
-    <% } else { %>
-      <input class="form-control" type="<%= field.type %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %>>
-    <% } %>
-    <% if (field.errors && field.errors.length) { %><div class="text-danger small"><%= field.errors[0] %></div><% } %>
-  </div>
-<% } %>
-<div class="col-12 col-lg-auto align-self-end"><button class="btn btn-gold w-100">Check availability</button></div>
+<form method="get" action="/search/" class="search-bar row g-2 align-items-stretch">
+  <% const visibleFields = form.fields.filter((f) => !['room_type', 'max_price'].includes(f.name)); %>
+  <% for (const field of visibleFields) { const colCls = field.type === 'date' ? 'col-12 col-sm-6 col-md-4 col-lg' : 'col-6 col-sm-4 col-md-3 col-lg'; %>
+    <div class="<%= colCls %>">
+      <label class="search-field-box" for="<%= field.id %>">
+        <span class="search-field-icon" aria-hidden="true">
+          <% if (field.name === 'check_in' || field.name === 'check_out') { %>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <% } else if (field.name === 'guests') { %>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <% } else if (field.name === 'children') { %>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <% } else { %>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8"/><path d="M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2 16h20"/></svg>
+          <% } %>
+        </span>
+        <span class="search-field-meta">
+          <span class="search-field-label"><%= field.label %></span>
+          <% if (field.type === 'select') { %>
+            <select class="form-select search-field-input" id="<%= field.id %>" name="<%= field.name %>">
+              <% for (const opt of field.options) { %>
+                <option value="<%= opt.value %>" <%= String(field.value) === String(opt.value) ? 'selected' : '' %>><%= opt.label %></option>
+              <% } %>
+            </select>
+          <% } else { %>
+            <input class="form-control search-field-input" type="<%= field.type %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %><% if (field.step) { %> step="<%= field.step %>"<% } %><% if (field.placeholder) { %> placeholder="<%= field.placeholder %>"<% } %>>
+          <% } %>
+        </span>
+      </label>
+      <% if (field.errors && field.errors.length) { %><div class="text-danger small mt-1"><%= field.errors[0] %></div><% } %>
+    </div>
+  <% } %>
+  <div class="col-12 col-lg-auto d-flex"><button class="btn btn-primary w-100 text-nowrap px-4" type="submit">Check Availability</button></div>
 </form>

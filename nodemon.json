@@ -1,0 +1,6 @@
+{
+  "watch": ["src", "api"],
+  "ext": "js,json,ejs",
+  "ignore": [".data/**", "node_modules/**", "public/uploads/**", "*.log"],
+  "delay": "300"
+}

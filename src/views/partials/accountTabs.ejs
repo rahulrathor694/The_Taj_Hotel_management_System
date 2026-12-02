@@ -1,0 +1,23 @@
+<% if (user && user.role === 'CUSTOMER') { %>
+  <%
+    const path = typeof currentPath === 'string' ? currentPath : '';
+    const tabs = [
+      { href: '/account/profile/', label: 'Profile Details', active: path.startsWith('/account/profile') },
+      { href: '/password/', label: 'Security & Password', active: path.startsWith('/password') },
+      { href: '/profile/motion/', label: 'Preferences', active: path.startsWith('/profile/motion') },
+    ];
+  %>
+  <nav aria-label="My Account sections" class="mb-4">
+    <ul class="nav nav-tabs">
+      <% for (const tab of tabs) { %>
+        <li class="nav-item">
+          <a
+            class="nav-link<%= tab.active ? ' active' : '' %>"
+            href="<%= tab.href %>"
+            <% if (tab.active) { %>aria-current="page"<% } %>
+          ><%= tab.label %></a>
+        </li>
+      <% } %>
+    </ul>
+  </nav>
+<% } %>

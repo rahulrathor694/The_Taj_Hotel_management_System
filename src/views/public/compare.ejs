@@ -1,0 +1,46 @@
+<%- include('../layouts/top') %>
+<header class="page-intro">
+  <div>
+    <h1>Compare Rooms &amp; Suites</h1>
+    <p>Compare room categories by maximum occupancy, bed configuration, and amenities, then check availability for your dates.</p>
+  </div>
+  <a class="btn btn-primary" href="/search/">Check Availability</a>
+</header>
+
+<% if (roomTypes.length) { %>
+  <div class="table-responsive room-comparison">
+    <table class="table">
+      <caption class="visually-hidden">Room category comparison using configured hotel rates and facilities</caption>
+      <thead>
+        <tr>
+          <th scope="col">Room Category</th>
+          <th scope="col">Max Guests</th>
+          <th scope="col">Nightly Rate</th>
+          <th scope="col">Bed &amp; Size</th>
+          <th scope="col">Amenities</th>
+          <th scope="col">Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const t of roomTypes) { %>
+          <tr>
+            <th scope="row"><%= t.name %></th>
+            <td><%= t.capacity %></td>
+            <td><strong><%= inr(t.price) %></strong><small class="d-block text-muted">Taxes shown in quote</small></td>
+            <td><%= t.bed_type || 'On request' %><% if (t.size_sqm) { %><small class="d-block"><%= t.size_sqm %> m²</small><% } %></td>
+            <td><%= (t.amenities || []).join(', ') || 'Contact hotel for details' %></td>
+            <td><a class="btn btn-outline-dark btn-sm" href="/rooms/<%= t.id %>/">View Room<span class="visually-hidden">: <%= t.name %></span></a></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <p class="form-text mt-3">Maximum occupancy applies per room. Rates vary by date and applicable offers. Please confirm extra beds, child policies, or accessibility requirements with the front desk prior to booking.</p>
+<% } else { %>
+  <div class="empty-state">
+    <h2 class="h3">No Room Categories Listed</h2>
+    <p>Please contact the hotel for current room details.</p>
+    <a class="btn btn-outline-dark" href="/contact/">Contact Us</a>
+  </div>
+<% } %>
+<%- include('../layouts/bottom') %>

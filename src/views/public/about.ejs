@@ -1,0 +1,50 @@
+<%- include('../layouts/top') %>
+<%
+const cmsData = (typeof cms !== 'undefined' && cms) ? cms : {};
+const preview = Boolean(typeof isCmsPreview !== 'undefined' && isCmsPreview);
+const aboutCms = (preview && cmsData.about && cmsData.about.draft) ? { ...cmsData.about, ...cmsData.about.draft } : (cmsData.about || {});
+const heading = aboutCms.heading || `About ${site.hotel_name}`;
+const subheading = aboutCms.subheading || 'Accommodations, dining, and guest services with Pay at Hotel settlement.';
+const storyHeading = aboutCms.story_heading || site.hotel_name;
+const storyBody = aboutCms.story_body || aboutCms.body || site.about;
+const extraBody = aboutCms.extra_body || 'Compare room categories by occupancy, nightly rate, and amenities. Enter your stay dates to view exact pricing before confirming a reservation, and manage bookings or service requests from your guest account.';
+const aboutImage = mediaUrl(aboutCms.image || '/img/courtyard-photo.jpg');
+%>
+<header class="page-intro">
+  <div>
+    <h1><%= heading %></h1>
+    <p><%= subheading %></p>
+  </div>
+  <a class="btn btn-primary" href="/rooms/">View Rooms &amp; Suites</a>
+</header>
+
+<section class="editorial-split">
+  <img src="<%= aboutImage %>" alt="<%= site.hotel_name %> courtyard" loading="lazy" decoding="async">
+  <div>
+    <h2><%= storyHeading %></h2>
+    <p class="lead"><%= storyBody %></p>
+    <p><%= extraBody %></p>
+    <a href="/compare/">Compare Room Categories &rarr;</a>
+  </div>
+</section>
+
+<section class="about-note">
+  <div class="row g-4">
+    <div class="col-md-4">
+      <h2 class="h3">Booking Policies</h2>
+      <p>Review our booking and cancellation terms prior to confirming your reservation. Contact the front desk for special arrival requests.</p>
+      <a href="/policies/booking/">Booking Conditions</a>
+    </div>
+    <div class="col-md-4">
+      <h2 class="h3">Check-In &amp; Payment</h2>
+      <p>Pay at Hotel is our sole payment method. Settlement is completed at reception during your stay, with an itemized receipt linked to your booking.</p>
+      <a href="/policies/check-in/">Check-In &amp; Check-Out</a>
+    </div>
+    <div class="col-md-4">
+      <h2 class="h3">Guest Services</h2>
+      <p>Inquire about room amenities, accessibility, dining, or event bookings before arrival. Registered guests can submit and track service requests online.</p>
+      <a href="/contact/">Contact Us</a>
+    </div>
+  </div>
+</section>
+<%- include('../layouts/bottom') %>

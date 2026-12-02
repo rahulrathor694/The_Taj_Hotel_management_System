@@ -1,6 +1,8 @@
 const { queryOne, isDatabaseAvailable } = require("../config/database");
 const { STAFF_PERMISSIONS, badgeClass, displayLabel } = require("../config/constants");
+const { CODES } = require("../config/permissions");
 const { getSiteSettings } = require("../services/siteService");
+const { DEFAULT_CMS, getCmsBundle, getActiveAnnouncements } = require("../services/cmsService");
 const { hasPerm } = require("./auth");
 const { ensureCsrfToken } = require("./csrf");
 const rules = require("../services/rulesService");
@@ -59,6 +61,10 @@ async function injectLocals(req, res, next) {
     for (const p of STAFF_PERMISSIONS) {
       can[p.code] = hasPerm(user, p.code);
     }
+    for (const p of CODES) can[p] = hasPerm(user, p);
+    res.locals.demoMode = require("../config/env").demoMode;
+    res.locals.previewMode = process.env.PREVIEW_MODE === "true";
+    res.locals.profilePreset = req.session?.profilePreset || "ivory-cal";
 
     let unread = 0;
     if (user && isDatabaseAvailable) {
@@ -68,12 +74,27 @@ async function injectLocals(req, res, next) {
 
     const reqPath = req.path || "/";
     const isPanel =
-      ["/panel/", "/staff/", "/account/", "/password/", "/notifications/", "/profile/"].some((prefix) =>
+      ["/panel/", "/staff/", "/account/", "/operations/", "/finance/", "/password/", "/notifications/", "/profile/"].some((prefix) =>
         reqPath.startsWith(prefix)
       ) && !reqPath.endsWith("/login/");
 
     res.locals.site = site;
     res.locals.user = user;
+    const isCmsPreview = req.query?.preview === "1" && user?.role === "ADMIN";
+    let cms = DEFAULT_CMS;
+    let cmsAnnouncements = [];
+    try {
+      [cms, cmsAnnouncements] = await Promise.all([
+        getCmsBundle({ preview: isCmsPreview }),
+        getActiveAnnouncements({ preview: isCmsPreview }),
+      ]);
+    } catch {
+      cms = DEFAULT_CMS;
+      cmsAnnouncements = [];
+    }
+    res.locals.isCmsPreview = isCmsPreview;
+    res.locals.cms = cms;
+    res.locals.cmsAnnouncements = cmsAnnouncements;
     res.locals.can = can;
     res.locals.unread = unread;
     res.locals.publicPage = !isPanel;

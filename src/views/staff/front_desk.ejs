@@ -1,0 +1,312 @@
+<%
+  const pageHeading = (typeof heading !== 'undefined' && heading) ? heading : 'Front Desk – Check-in / Check-out';
+%>
+<%- include('../layouts/top', { heading: pageHeading }) %>
+<%
+  const todayStr = (typeof todayIso !== 'undefined' && todayIso) ? String(todayIso).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const datePillText = (typeof todayDisplay !== 'undefined' && todayDisplay) ? todayDisplay : formatDate(todayStr);
+
+  const arrivalList = (typeof arrivals !== 'undefined' && Array.isArray(arrivals)) ? arrivals : [];
+  const departureList = (typeof departures !== 'undefined' && Array.isArray(departures)) ? departures : [];
+  const queueList = (typeof queue !== 'undefined' && Array.isArray(queue))
+    ? queue
+    : (typeof bookings !== 'undefined' && Array.isArray(bookings) ? bookings : []);
+  const roomOptions = (typeof availableRooms !== 'undefined' && Array.isArray(availableRooms))
+    ? availableRooms
+    : (typeof rooms !== 'undefined' && Array.isArray(rooms) ? rooms.filter((r) => r.status === 'AVAILABLE') : []);
+
+  const rawKpis = (typeof kpis !== 'undefined' && kpis) ? kpis : null;
+  const inHouseCount = rawKpis && rawKpis.inHouse != null
+    ? Number(rawKpis.inHouse)
+    : queueList.filter((b) => b.status === 'CHECKED_IN').length;
+  const arrivalsCount = rawKpis && rawKpis.arrivals != null
+    ? Number(rawKpis.arrivals)
+    : arrivalList.length;
+  const departuresCount = rawKpis && rawKpis.departures != null
+    ? Number(rawKpis.departures)
+    : departureList.length;
+  const availableCount = rawKpis && rawKpis.availableRooms != null
+    ? Number(rawKpis.availableRooms)
+    : roomOptions.length;
+
+  const queueCategory = (b) => {
+    const co = String(b.check_out || '').slice(0, 10);
+    if (b.status === 'PENDING') return 'pending';
+    if (b.status === 'CHECKED_IN' && co === todayStr) return 'checkout';
+    if (b.status === 'CHECKED_IN') return 'inhouse';
+    if (b.status === 'CONFIRMED') return 'checkin';
+    return 'all';
+  };
+
+  const seenIds = new Set();
+  const combinedBookings = [];
+  for (const item of [...queueList, ...arrivalList, ...departureList]) {
+    if (!item || seenIds.has(String(item.id))) continue;
+    seenIds.add(String(item.id));
+    combinedBookings.push(item);
+  }
+
+  const normalizeBooking = (b) => {
+    const guestName = b.guest_name || b.customer_name || 'Guest';
+    const contact = b.guest_mobile || b.customer_mobile || b.guest_email || b.customer_email || '—';
+    const totalAmt = b.bill?.payable ?? b.total_amount ?? b.total ?? b.amount ?? null;
+    const payStatus = b.bill ? (Number(b.bill.balance || 0) <= 0 ? 'Settled' : 'Cash due') : b.payment_status || 'Pending';
+    let nightsVal = b.nights;
+    if (nightsVal == null && b.check_in && b.check_out) {
+      const d1 = new Date(b.check_in);
+      const d2 = new Date(b.check_out);
+      if (!Number.isNaN(d1.getTime()) && !Number.isNaN(d2.getTime())) {
+        nightsVal = Math.max(1, Math.round((d2 - d1) / 86400000));
+      }
+    }
+    return {
+      id: b.id,
+      reference: b.reference || `#${b.id}`,
+      guest_name: guestName,
+      customer_name: guestName,
+      customer_mobile: contact,
+      customer_email: b.guest_email || b.customer_email || '',
+      check_in: b.check_in || '',
+      check_out: b.check_out || '',
+      check_in_display: b.check_in ? formatDate(b.check_in) : '—',
+      check_out_display: b.check_out ? formatDate(b.check_out) : '—',
+      nights: nightsVal ?? '—',
+      guests: b.guests ?? 1,
+      room_id: b.room_id || null,
+      room_number: b.room_number || '',
+      room_type_id: b.room_type_id || null,
+      room_type_name: b.room_type_name || '—',
+      total_amount: totalAmt,
+      total_amount_display: totalAmt != null ? inr(totalAmt) : '—',
+      payment_status: payStatus,
+      status: b.status || 'PENDING',
+      status_display: displayLabel(b.status || 'PENDING'),
+      category: queueCategory(b),
+      allocateAction: `/staff/bookings/${b.id}/confirm/`,
+      checkinAction: `/staff/bookings/${b.id}/checkin/`,
+      cancelAction: `/staff/bookings/${b.id}/cancel/`,
+      detailUrl: `/staff/bookings/${b.id}/`,
+    };
+  };
+
+  const normalizedQueue = queueList.map(normalizeBooking);
+  const allQueuePayload = combinedBookings.map(normalizeBooking);
+%>
+
+<section class="rms-page">
+  <header class="rms-header-banner">
+    <div class="rms-header-copy">
+      <h1>Front Desk – Check-in / Check-out</h1>
+      <p>Manage arrivals, departures, room assignment and guest operations.</p>
+    </div>
+    <div class="position-relative" style="z-index:2;">
+      <% if (can["bookings.create"]) { %><a class="btn btn-primary me-2" href="<%= user.role==='ADMIN'?'/panel/bookings/new/':'/staff/bookings/new/' %>">+ Walk-in Booking</a><% } %><span class="badge text-bg-light border text-dark px-3 py-2 fw-medium">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <%= datePillText %>
+      </span>
+    </div>
+  </header>
+
+  <section class="row g-3" aria-label="Front desk summary">
+    <div class="col-6 col-lg-3">
+      <article class="rms-kpi-card h-100">
+        <div class="rms-kpi-meta">
+          <span class="rms-kpi-label">In-House Guests</span>
+          <strong class="rms-kpi-value"><%= inHouseCount %></strong>
+        </div>
+        <span class="rms-kpi-badge rms-kpi-badge--occupied" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </span>
+      </article>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <article class="rms-kpi-card h-100">
+        <div class="rms-kpi-meta">
+          <span class="rms-kpi-label">Today's Arrivals</span>
+          <strong class="rms-kpi-value"><%= arrivalsCount %></strong>
+        </div>
+        <span class="rms-kpi-badge rms-kpi-badge--reserved" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+        </span>
+      </article>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <article class="rms-kpi-card h-100">
+        <div class="rms-kpi-meta">
+          <span class="rms-kpi-label">Today's Departures</span>
+          <strong class="rms-kpi-value"><%= departuresCount %></strong>
+        </div>
+        <span class="rms-kpi-badge rms-kpi-badge--cleaning" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </span>
+      </article>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <article class="rms-kpi-card h-100">
+        <div class="rms-kpi-meta">
+          <span class="rms-kpi-label">Available Rooms</span>
+          <strong class="rms-kpi-value"><%= availableCount %></strong>
+        </div>
+        <span class="rms-kpi-badge rms-kpi-badge--available" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        </span>
+      </article>
+    </div>
+  </section>
+
+  <div class="d-block">
+    <div class="d-flex flex-column gap-3 min-w-0">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <section class="fd-queue-card h-100 overflow-hidden">
+            <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-light">
+              <h2 class="h6 mb-0">Today's Arrivals</h2>
+              <span class="badge text-bg-secondary"><%= arrivalList.length %></span>
+            </div>
+            <div class="table-responsive">
+              <table class="table rms-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th scope="col">Guest</th>
+                    <th scope="col">Room</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="text-end">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% if (arrivalList.length) { %>
+                    <% for (const a of arrivalList) { %>
+                      <tr>
+                        <td>
+                          <strong><%= a.guest_name || a.customer_name || 'Guest' %></strong>
+                          <small class="d-block text-muted"><%= a.reference %></small>
+                        </td>
+                        <td><%= a.room_number ? `Room ${a.room_number}` : 'Unassigned' %></td>
+                        <td><span class="badge text-bg-<%= badge(a.status) %>"><%= displayLabel(a.status) %></span></td>
+                        <td class="text-end">
+                          <button type="button" class="btn btn-sm btn-outline-primary" data-pms-drawer-url="/staff/bookings/<%= a.id %>/" data-pms-drawer-title="Reservation details">View</button>
+                        </td>
+                      </tr>
+                    <% } %>
+                  <% } else { %>
+                    <tr><td colspan="4" class="text-center text-muted py-3">No arrivals today.</td></tr>
+                  <% } %>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div class="col-md-6">
+          <section class="fd-queue-card h-100 overflow-hidden">
+            <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-light">
+              <h2 class="h6 mb-0">Today's Departures</h2>
+              <span class="badge text-bg-secondary"><%= departureList.length %></span>
+            </div>
+            <div class="table-responsive">
+              <table class="table rms-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th scope="col">Guest</th>
+                    <th scope="col">Room</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="text-end">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% if (departureList.length) { %>
+                    <% for (const d of departureList) { %>
+                      <tr>
+                        <td>
+                          <strong><%= d.guest_name || d.customer_name || 'Guest' %></strong>
+                          <small class="d-block text-muted"><%= d.reference %></small>
+                        </td>
+                        <td><%= d.room_number ? `Room ${d.room_number}` : '—' %></td>
+                        <td><span class="badge text-bg-<%= badge(d.status) %>"><%= displayLabel(d.status) %></span></td>
+                        <td class="text-end">
+                          <button type="button" class="btn btn-sm btn-outline-primary" data-pms-drawer-url="/staff/bookings/<%= d.id %>/" data-pms-drawer-title="Reservation details">View</button>
+                        </td>
+                      </tr>
+                    <% } %>
+                  <% } else { %>
+                    <tr><td colspan="4" class="text-center text-muted py-3">No departures today.</td></tr>
+                  <% } %>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section class="fd-queue-card overflow-hidden">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-3 border-bottom">
+          <h2 class="h6 mb-0">Check-in / Check-out Queue</h2>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="fd-filter-pills" role="group" aria-label="Filter queue">
+              <button type="button" class="is-active" data-fd-filter="all">All</button>
+              <button type="button" data-fd-filter="checkin">Check-in</button>
+              <button type="button" data-fd-filter="checkout">Check-out</button>
+              <button type="button" data-fd-filter="inhouse">In-House</button>
+              <button type="button" data-fd-filter="pending">Pending</button>
+            </div>
+            <a href="/staff/front-desk/" class="btn btn-sm btn-outline-dark">Refresh</a>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table rms-table align-middle mb-0">
+            <thead>
+              <tr>
+                <th scope="col">Reference</th>
+                <th scope="col">Guest Name</th>
+                <th scope="col">Room</th>
+                <th scope="col">Check-in</th>
+                <th scope="col">Check-out</th>
+                <th scope="col">Guests</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if (normalizedQueue.length) { %>
+                <% for (const b of normalizedQueue) { %>
+                  <tr
+                    data-fd-row
+                    data-fd-category="<%= b.category %>"
+                    data-fd-status="<%= b.status %>"
+                  >
+                    <td><strong><%= b.reference %></strong></td>
+                    <td><%= b.guest_name %></td>
+                    <td><%= b.room_number ? `Room ${b.room_number}` : 'Unassigned' %></td>
+                    <td><%= b.check_in_display %></td>
+                    <td><%= b.check_out_display %></td>
+                    <td><%= b.guests %></td>
+                    <td><%= b.total_amount_display %></td>
+                    <td><span class="badge text-bg-<%= badge(b.status) %>"><%= b.status_display %></span></td>
+                    <td class="text-end">
+                      <button type="button" class="btn btn-sm btn-outline-primary" data-pms-drawer-url="/staff/bookings/<%= b.id %>/" data-pms-drawer-title="Reservation details">View</button>
+                    </td>
+                  </tr>
+                <% } %>
+                <tr data-fd-empty-filter hidden>
+                  <td colspan="9" class="text-center py-4 text-muted">No bookings match the selected filter.</td>
+                </tr>
+              <% } else { %>
+                <tr>
+                  <td colspan="9" class="text-center py-4 text-muted">No bookings in the front desk queue.</td>
+                </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<script type="application/json" id="fd-queue-data"><%- JSON.stringify(allQueuePayload).replace(/</g, '\\u003c') %></script>
+<%- include('../layouts/bottom') %>

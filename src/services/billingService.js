@@ -2,6 +2,7 @@ const { query, queryOne, withTransaction } = require("../config/database");
 const { getSiteSettings } = require("./siteService");
 const { notify } = require("./auditService");
 const rules = require("./rulesService");
+const { assertCan } = require("./authorizationService");
 
 class PaymentError extends Error {
   constructor(message) {
@@ -65,6 +66,12 @@ async function statement(bookingOrId, conn = null) {
     }
   }
 
+  const extras = await query("SELECT label, amount, tax FROM folio_charges WHERE booking_id = ? ORDER BY id", [booking.id], conn);
+  for (const extra of extras) {
+    lines.push({ label: extra.label, amount: rules.money(extra.amount) });
+    subtotalPaise += rules.toPaise(extra.amount);
+    taxPaise += rules.toPaise(extra.tax);
+  }
   const payablePaise = subtotalPaise - discountPaise + taxPaise;
   const tax = rules.fromPaise(taxPaise);
   const cgst = rules.money(tax / 2);
@@ -90,6 +97,7 @@ async function statement(bookingOrId, conn = null) {
   const pendingPaise = rules.toPaise(payTotals.pending);
 
   let state;
+  const refundPending = await queryOne("SELECT COUNT(*) AS n FROM refund_requests WHERE booking_id = ? AND status = 'PENDING'", [booking.id], conn);
   if (booking.status === "CANCELLED" && netPaidPaise >= payablePaise) {
     state = netPaidPaise > payablePaise ? "Refund due" : "Settled";
   } else if (netPaidPaise >= payablePaise) {
@@ -100,6 +108,8 @@ async function statement(bookingOrId, conn = null) {
     state = pendingPaise > 0 ? "Verification pending" : "Unpaid";
   }
 
+  if (Number(refundPending.n)) state = "Refund pending";
+  else if (refundedPaise > 0) state = netPaidPaise === 0 ? "Refunded" : "Partially refunded";
   return {
     lines,
     subtotal: rules.fromPaise(subtotalPaise),
@@ -178,12 +188,21 @@ async function issueInvoice(bookingOrId, existingConn = null) {
 }
 
 async function verifyPayment(paymentId, actor, success, existingConn = null) {
+  assertCan(actor, "payments.verify", { department: "ACCOUNTS" });
   const bookingService = require("./bookingService");
   const run = async (conn) => {
+    const candidate = await queryOne("SELECT booking_id FROM payments WHERE id = ?", [paymentId], conn);
+    if (!candidate) throw new PaymentError("Payment not found.");
+    await queryOne("SELECT id FROM bookings WHERE id = ? FOR UPDATE", [candidate.booking_id], conn);
     const payment = await queryOne("SELECT * FROM payments WHERE id = ? FOR UPDATE", [paymentId], conn);
     if (!payment) throw new PaymentError("Payment not found.");
     if (payment.status !== "PENDING") {
       throw new PaymentError("This payment has already been processed.");
+    }
+    if (success) {
+      if (payment.method !== "CASH") throw new PaymentError("Only cash payments may be verified. Preserve historical entries for review.");
+      const balance = await statement(candidate.booking_id, conn);
+      if (rules.toPaise(payment.amount) > rules.toPaise(balance.balance)) throw new PaymentError("This payment exceeds the outstanding balance.");
     }
     const newStatus = success ? "SUCCESS" : "FAILED";
     await query(
@@ -199,59 +218,49 @@ async function verifyPayment(paymentId, actor, success, existingConn = null) {
       `Payment of Rs. ${rules.moneyStr(payment.amount)} for ${booking.reference}: ${statusLabel}.`,
       conn
     );
-    if (success && booking.status === "PENDING") {
-      await bookingService.confirmBooking(booking.id, actor, conn);
-    }
+
     return queryOne("SELECT * FROM payments WHERE id = ?", [payment.id], conn);
   };
   return existingConn ? run(existingConn) : withTransaction(run);
 }
 
-async function recordPayment(bookingId, { amount, method, reference = "", verifiedBy = null }) {
+async function recordPayment(bookingId, { amount, method, reference = "", verifiedBy, idempotencyKey }) {
+  assertCan(verifiedBy, "payments.record", { department: "ACCOUNTS" });
+  if (method !== "CASH") throw new PaymentError("Only cash collected at the hotel is supported.");
+  if (!/^[a-zA-Z0-9_-]{16,80}$/.test(String(idempotencyKey || ""))) throw new PaymentError("Missing collection key. Reload the form and try again.");
   return withTransaction(async (conn) => {
     const booking = await queryOne("SELECT * FROM bookings WHERE id = ? FOR UPDATE", [bookingId], conn);
     if (!booking) throw new PaymentError("Booking not found.");
+    const previous = await queryOne("SELECT * FROM payment_keys WHERE key_value = ?", [idempotencyKey], conn);
+    if (previous) {
+      const payment = await queryOne("SELECT * FROM payments WHERE id = ?", [previous.payment_id], conn);
+      if (String(previous.booking_id) !== String(booking.id) || rules.toPaise(payment.amount) !== rules.toPaise(amount)) throw new PaymentError("Collection key already used for another transaction.");
+      return payment;
+    }
     const s = await statement(booking, conn);
-    const amt = rules.money(amount);
-    const openAmount = rules.money(s.balance - s.pending);
-    if (amt <= 0 || amt > openAmount) {
-      throw new PaymentError(`Amount must be above zero and at most ${Math.max(openAmount, 0).toFixed(2)}.`);
-    }
-    const cleanRef = String(reference || "").trim();
-    if (method !== "CASH") {
-      if (cleanRef.length < 6) {
-        throw new PaymentError("Enter the UPI or card transaction reference (at least 6 characters).");
-      }
-      const dup = await queryOne(
-        "SELECT id FROM payments WHERE LOWER(reference) = LOWER(?) AND status <> 'FAILED' LIMIT 1",
-        [cleanRef],
-        conn
-      );
-      if (dup) {
-        throw new PaymentError("That transaction reference has already been used.");
-      }
-    }
-    const res = await query(
-      "INSERT INTO payments (booking_id, amount, method, status, reference) VALUES (?, ?, ?, 'PENDING', ?)",
-      [booking.id, amt, method, cleanRef],
-      conn
-    );
-    if (verifiedBy) {
-      return verifyPayment(res.insertId, verifiedBy, true, conn);
-    }
-    return queryOne("SELECT * FROM payments WHERE id = ?", [res.insertId], conn);
+    const amt = rules.toPaise(amount);
+    const open = rules.toPaise(s.balance) - rules.toPaise(s.pending);
+    if (amt <= 0 || amt > open) throw new PaymentError(`Collect an amount above zero and at most ${rules.fromPaise(Math.max(open, 0)).toFixed(2)}.`);
+    const result = await query("INSERT INTO payments (booking_id, amount, method, status, reference, verified_at, verified_by_id) VALUES (?, ?, 'CASH', 'SUCCESS', ?, NOW(6), ?)",
+      [booking.id, rules.fromPaise(amt), String(reference).trim().slice(0, 60), verifiedBy.id], conn);
+    await query("INSERT INTO payment_keys (key_value, booking_id, payment_id) VALUES (?, ?, ?)", [idempotencyKey, booking.id, result.insertId], conn);
+    await require("./bookingService").logHistory(booking.id, verifiedBy.id, `Cash collected: ${rules.moneyStr(amount)}; receipt RCPT-${result.insertId}`, conn);
+    await notify(booking.customer_id, `Cash receipt RCPT-${result.insertId}: ${rules.moneyStr(amount)} collected for ${booking.reference}.`, conn);
+    return queryOne("SELECT * FROM payments WHERE id = ?", [result.insertId], conn);
   });
 }
 
-async function recordRefund(bookingId, { amount, method, reason, actor, reference = "" }) {
+async function recordRefund(bookingId, { amount, method, reason, actor, reference = "" }, existingConn = null) {
+  assertCan(actor, "refunds.approve", { department: "ACCOUNTS" });
+  if (method !== "CASH" || !String(reason || "").trim()) throw new PaymentError("A cash refund requires a reason.");
   const bookingService = require("./bookingService");
-  return withTransaction(async (conn) => {
+  const run = async (conn) => {
     const booking = await queryOne("SELECT * FROM bookings WHERE id = ? FOR UPDATE", [bookingId], conn);
     if (!booking) throw new PaymentError("Booking not found.");
     const amt = rules.money(amount);
     const s = await statement(booking, conn);
-    if (amt <= 0 || amt > s.net_paid) {
-      throw new PaymentError(`Refund must be above zero and at most ${s.net_paid.toFixed(2)}.`);
+    if (amt <= 0 || amt > s.refund_due) {
+      throw new PaymentError(`Refund must be above zero and at most ${s.refund_due.toFixed(2)}.`);
     }
     const res = await query(
       "INSERT INTO refunds (booking_id, amount, method, reference, reason, processed_by_id) VALUES (?, ?, ?, ?, ?, ?)",
@@ -261,7 +270,8 @@ async function recordRefund(bookingId, { amount, method, reason, actor, referenc
     await bookingService.logHistory(booking.id, actor.id, `Refund of Rs. ${rules.moneyStr(amt)} recorded`, conn);
     await notify(booking.customer_id, `A refund of Rs. ${rules.moneyStr(amt)} was recorded for ${booking.reference}.`, conn);
     return queryOne("SELECT * FROM refunds WHERE id = ?", [res.insertId], conn);
-  });
+  };
+  return existingConn ? run(existingConn) : withTransaction(run);
 }
 
 module.exports = {

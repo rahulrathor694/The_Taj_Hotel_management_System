@@ -1,44 +1,221 @@
 <%- include('../layouts/top') %>
-<section class="profile-spotlight anim-<%= profilePreset %> mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
-  <div class="d-flex align-items-center gap-3">
-    <span class="profile-avatar-wrap profile-avatar-wrap-lg anim-<%= profilePreset %>">
-      <% if (user.animation_url && /\.(mp4|webm)$/i.test(user.animation_url)) { %>
-        <video class="profile-avatar-media" src="<%= user.animation_url %>" autoplay loop muted playsinline></video>
-      <% } else if (user.animation_url || user.avatar_url) { %>
-        <img class="profile-avatar-media" src="<%= user.animation_url || user.avatar_url %>" alt="<%= user.full_name %>">
-      <% } else { %>
-        <span class="profile-avatar-initials"><%= initials(user.full_name) %></span>
-      <% } %>
-      <span class="profile-online-dot"></span>
-    </span>
-    <div>
-      <p class="page-eyebrow mb-1">Welcome back</p>
-      <h1 class="h2 mb-1 text-white"><%= user.full_name %></h1>
-      <p class="text-muted mb-0">Manage your reservations, guest services, and animated profile aura.</p>
+<%
+  const firstName = (user && user.full_name ? user.full_name.trim().split(/\s+/)[0] : 'Guest');
+  const currentStays = (upcoming || []).filter((b) => b.status === 'CHECKED_IN');
+  const currentStay = currentStays[0] || null;
+  const upcomingList = typeof upcomingStays !== 'undefined' && Array.isArray(upcomingStays)
+    ? upcomingStays
+    : (upcoming || []).filter((b) => b.status !== 'CHECKED_IN');
+  const upcomingReservation = upcomingList[0] || null;
+  const pastList = typeof pastStays !== 'undefined' && Array.isArray(pastStays) ? pastStays : [];
+  const cancelledList = typeof cancelledStays !== 'undefined' && Array.isArray(cancelledStays) ? cancelledStays : [];
+  const activityList = typeof recentActivity !== 'undefined' && Array.isArray(recentActivity) ? recentActivity : [];
+  const canDownloadInvoice = Boolean(hasInvoices && typeof latestInvoiceBookingId !== 'undefined' && latestInvoiceBookingId);
+%>
+
+<section class="surface position-relative overflow-hidden mb-3 p-0" style="border-radius:8px;background:linear-gradient(135deg,#fcfaf4 0%,#f5efe2 100%);border:1px solid #e6decb;">
+  <div class="row g-0 align-items-center">
+    <div class="col-md-7 px-4 py-3 position-relative" style="z-index:2;">
+      <h1 class="h3 mb-1" style="font-family:'Cormorant Garamond',Georgia,serif;font-weight:700;color:#162b21;">Welcome back, <%= firstName %></h1>
+      <p class="text-muted small mb-0" style="max-width:460px;">Manage your stays, services and requests at THE TAJ.</p>
     </div>
-  </div>
-  <div class="d-flex gap-2 flex-wrap">
-    <a class="btn btn-outline-light btn-sm" href="/profile/motion/">Customize animation</a>
-    <a class="btn btn-gold-luxury btn-sm" href="/search/">Find a room</a>
+    <div class="col-md-5 d-none d-md-block position-relative align-self-stretch" style="min-height:106px;">
+      <img src="/img/guest-lake-banner.jpg" alt="THE TAJ Lakefront" class="w-100 h-100 object-fit-cover" style="position:absolute;inset:0;opacity:0.9;">
+      <div style="position:absolute;inset:0;background:linear-gradient(90deg,#f6f0e3 0%,rgba(246,240,227,0.55) 38%,rgba(246,240,227,0) 100%);"></div>
+    </div>
   </div>
 </section>
 
-<div class="dashboard-stats">
-  <div class="stat"><span><%= total %></span>Bookings</div>
-  <div class="stat"><span><%= stays %></span>Completed stays</div>
-  <div class="stat stat-gold"><span><%= tickets %></span>Open tickets</div>
-</div>
-<section class="mb-4"><div class="section-heading"><div><h2 class="h3">Upcoming and current</h2><p>Your confirmed and active reservations</p></div><a href="/account/bookings/">All bookings</a></div>
-<div class="content-stack">
-<% if (upcoming.length) { %>
-  <% for (const b of upcoming) { %>
-    <article class="card"><div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
-      <div><a href="/account/bookings/<%= b.id %>/"><strong><%= b.reference %></strong></a><div><%= b.room_type_name %> · <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %></div></div>
-      <span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span>
-    </div></article>
-  <% } %>
-<% } else { %>
-  <div class="empty-state"><h3>No upcoming bookings</h3><p>When you book a stay, its dates and details will appear here.</p><a class="btn btn-gold" href="/search/">Find a room</a></div>
-<% } %>
-</div></section>
+<section class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <article class="surface dashboard-section h-100">
+      <div class="section-heading">
+        <div><h2 class="h5 mb-0">Current Stay</h2></div>
+        <% if (currentStay) { %><span class="badge text-bg-success">Current Stay</span><% } %>
+      </div>
+      <% if (currentStay) {
+        const guestCount = currentStay.guests || currentStay.capacity || 1;
+        const cover = currentStay.room_cover ? mediaUrl(currentStay.room_cover) : '/img/suite-1.jpg';
+      %>
+        <div class="d-flex gap-3 align-items-center">
+          <img src="<%= cover %>" alt="<%= currentStay.room_type_name %>" class="rounded-2 flex-shrink-0" style="width:165px;height:112px;object-fit:cover;">
+          <div class="flex-grow-1 min-w-0">
+            <div class="fw-semibold text-dark"><%= currentStay.room_type_name %></div>
+            <div class="text-muted small mt-1">
+              Room <%= currentStay.room_number %> &middot;
+              <%= guestCount %> <%= guestCount === 1 ? 'Guest' : 'Guests' %>
+            </div>
+            <div class="text-muted small mt-1">
+              <%= formatDate(currentStay.check_in) %> &ndash; <%= formatDate(currentStay.check_out) %>
+            </div>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <a class="btn btn-sm btn-primary" href="/account/bookings/<%= currentStay.id %>/modify/">Extend Stay</a>
+              <a class="btn btn-sm btn-outline-dark" href="/account/bookings/<%= currentStay.id %>/">View Details</a>
+            </div>
+          </div>
+        </div>
+      <% } else { %>
+        <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap py-2">
+          <p class="text-muted small mb-0">No active in-house stay right now.</p>
+          <a class="btn btn-sm btn-outline-dark" href="/account/bookings/">View Stays</a>
+        </div>
+      <% } %>
+    </article>
+  </div>
+
+  <div class="col-lg-6">
+    <article class="surface dashboard-section h-100">
+      <div class="section-heading">
+        <div><h2 class="h5 mb-0">Upcoming Reservation</h2></div>
+        <% if (upcomingReservation) { %>
+          <span class="badge text-bg-<%= badge(upcomingReservation.status) %>"><%= displayLabel(upcomingReservation.status) %></span>
+        <% } %>
+      </div>
+      <% if (upcomingReservation) {
+        const guestCount = upcomingReservation.guests || upcomingReservation.capacity || 1;
+        const cover = upcomingReservation.room_cover ? mediaUrl(upcomingReservation.room_cover) : '/img/deluxe-1.jpg';
+      %>
+        <div class="d-flex gap-3 align-items-start">
+          <img src="<%= cover %>" alt="<%= upcomingReservation.room_type_name %>" class="rounded-2 flex-shrink-0" style="width:108px;height:82px;object-fit:cover;">
+          <div class="flex-grow-1 min-w-0">
+            <div class="fw-semibold text-dark"><%= upcomingReservation.room_type_name %></div>
+            <div class="text-muted small mt-1">
+              <%= formatDate(upcomingReservation.check_in) %> &ndash; <%= formatDate(upcomingReservation.check_out) %>
+            </div>
+            <div class="text-muted small mt-1">
+              <%= guestCount %> <%= guestCount === 1 ? 'Adult' : 'Adults' %> &middot; 0 Children &middot; 1 Room
+            </div>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <a class="btn btn-sm btn-primary" href="/account/bookings/<%= upcomingReservation.id %>/modify/">Modify Booking</a>
+              <a class="btn btn-sm btn-outline-dark" href="/account/bookings/<%= upcomingReservation.id %>/">View Booking</a>
+            </div>
+          </div>
+        </div>
+      <% } else { %>
+        <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap py-2">
+          <p class="text-muted small mb-0">No upcoming reservations scheduled.</p>
+          <a class="btn btn-sm btn-primary" href="/search/">Book a Room</a>
+        </div>
+      <% } %>
+    </article>
+  </div>
+</section>
+
+<section class="mb-4">
+  <div class="section-heading"><div><h2 class="h5 mb-0">Quick Actions</h2></div></div>
+  <div class="quick-actions-grid-5">
+    <a class="quick-action-tile" href="/operations/restaurant/">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+      <strong>Reserve a Table</strong>
+    </a>
+
+    <a class="quick-action-tile" href="/operations/restaurant/?tab=room-service">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18h20"/><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 6v4"/><path d="M10 6h4"/></svg>
+      <strong>Order Room Service</strong>
+    </a>
+
+    <a class="quick-action-tile" href="/account/housekeeping/">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+      <strong>Housekeeping Request</strong>
+    </a>
+
+    <a class="quick-action-tile" href="/operations/banquet/">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      <strong>Book an Event</strong>
+    </a>
+
+    <a class="quick-action-tile" href="/account/bills/">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9.5 15.5 2.5 2.5 2.5-2.5"/></svg>
+      <strong>Download Invoice</strong>
+    </a>
+  </div>
+</section>
+
+<section class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <article class="surface dashboard-section h-100">
+      <div class="section-heading">
+        <div><h2 class="h5 mb-0">My Reservations</h2></div>
+        <a href="/account/bookings/" class="small text-decoration-none">View All</a>
+      </div>
+      <ul class="nav nav-tabs mb-3" id="reservationsTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" id="tab-upcoming" data-bs-toggle="tab" data-bs-target="#pane-upcoming" type="button" role="tab" aria-controls="pane-upcoming" aria-selected="true">
+            Upcoming (<%= upcomingList.length %>)
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="tab-past" data-bs-toggle="tab" data-bs-target="#pane-past" type="button" role="tab" aria-controls="pane-past" aria-selected="false">
+            Past Stays (<%= pastList.length %>)
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="tab-cancelled" data-bs-toggle="tab" data-bs-target="#pane-cancelled" type="button" role="tab" aria-controls="pane-cancelled" aria-selected="false">
+            Cancelled (<%= cancelledList.length %>)
+          </button>
+        </li>
+      </ul>
+      <div class="tab-content">
+        <%
+          const reservationTabs = [
+            { id: 'pane-upcoming', active: true, items: upcomingList, empty: 'No upcoming reservations.' },
+            { id: 'pane-past', active: false, items: pastList, empty: 'No past stays recorded yet.' },
+            { id: 'pane-cancelled', active: false, items: cancelledList, empty: 'No cancelled reservations.' },
+          ];
+        %>
+        <% for (const tab of reservationTabs) { %>
+          <div class="tab-pane fade<%= tab.active ? ' show active' : '' %>" id="<%= tab.id %>" role="tabpanel">
+            <% if (tab.items.length) { %>
+              <div class="content-stack">
+                <% for (const b of tab.items.slice(0, 4)) { %>
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 border-bottom">
+                    <div>
+                      <a href="/account/bookings/<%= b.id %>/" class="fw-semibold text-decoration-none text-dark"><%= b.room_type_name %></a>
+                      <div class="text-muted small">
+                        <%= b.reference %> &middot; <%= formatDate(b.check_in) %> &ndash; <%= formatDate(b.check_out) %>
+                      </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span>
+                      <a class="btn btn-sm btn-outline-dark" href="/account/bookings/<%= b.id %>/">View</a>
+                    </div>
+                  </div>
+                <% } %>
+              </div>
+            <% } else { %>
+              <p class="text-muted small mb-0 py-2"><%= tab.empty %></p>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+    </article>
+  </div>
+
+  <div class="col-lg-5">
+    <article class="surface dashboard-section h-100">
+      <div class="section-heading">
+        <div><h2 class="h5 mb-0">Recent Activity</h2></div>
+        <a href="/notifications/" class="small text-decoration-none">View All</a>
+      </div>
+      <% if (activityList.length) { %>
+        <ul class="list-group list-group-flush">
+          <% for (const item of activityList) { %>
+            <li class="list-group-item px-0 py-2">
+              <div class="d-flex justify-content-between align-items-start gap-2">
+                <div class="min-w-0">
+                  <a href="<%= item.href || '/account/' %>" class="fw-semibold text-decoration-none text-dark d-block text-truncate"><%= item.title %></a>
+                  <div class="text-muted small"><%= item.subtitle %></div>
+                  <small class="text-muted"><%= formatDateTime(item.timestamp) %></small>
+                </div>
+                <span class="badge text-bg-<%= badge(item.status) %> flex-shrink-0"><%= displayLabel(item.status) %></span>
+              </div>
+            </li>
+          <% } %>
+        </ul>
+      <% } else { %>
+        <p class="text-muted small mb-0 py-2">No recent activity yet.</p>
+      <% } %>
+    </article>
+  </div>
+</section>
 <%- include('../layouts/bottom') %>

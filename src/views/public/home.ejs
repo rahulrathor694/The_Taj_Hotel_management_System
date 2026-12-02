@@ -1,7 +1,254 @@
 <%- include('../layouts/top', { isHome: true }) %>
-<section class="hotel-intro"><div class="section-heading"><div><p class="page-eyebrow">The hotel</p><h2>About our hotel</h2></div><% if (rating.n) { %><p class="hotel-rating"><span class="gold"><%= Number(rating.avg).toFixed(1) %> &#9733;</span><span><%= rating.n %> verified stay review(s)</span></p><% } %></div><p class="lead"><%= site.about %></p></section>
-<% if (offers.length) { %><section><div class="section-heading"><div><p class="page-eyebrow">Plan your visit</p><h2>Current offers</h2></div></div><div class="offer-list"><% for (const o of offers) { %><article class="offer"><div><h3><%= o.title %></h3><p class="mb-1">Use code <strong><%= o.code %></strong></p><small>Minimum <%= o.min_nights %> night(s) · valid until <%= formatDate(o.valid_to) %></small></div></article><% } %></div></section><% } %>
-<section><div class="section-heading"><div><p class="page-eyebrow">Find your stay</p><h2>Rooms &amp; suites</h2></div><a href="/rooms/">Explore all rooms</a></div><div class="row g-4"><% if (roomTypes.length) { %><% for (const t of roomTypes) { %><div class="col-md-6 col-xl-4"><%- include('../partials/roomCard', { t }) %></div><% } %><% } else { %><div class="col-12"><div class="empty-state">No rooms are listed at this time.</div></div><% } %></div></section>
-<section><div class="section-heading"><div><p class="page-eyebrow">At the hotel</p><h2>Experiences</h2></div></div><div class="row g-3"><% if (highlights.length) { %><% for (const i of highlights) { %><div class="col-6 col-lg-4"><figure class="tile"><img src="<%= mediaUrl(i.image) %>" alt="<%= i.title %>"><figcaption><%= i.title %></figcaption></figure></div><% } %><% } else { %><div class="col-12"><p class="text-muted">Explore the hotel’s dining, facilities and event spaces.</p></div><% } %></div></section>
-<section><div class="section-heading"><div><p class="page-eyebrow">Guest feedback</p><h2>Guest reviews</h2></div><a href="/reviews/">All reviews</a></div><div class="row g-3"><% if (reviews.length) { %><% for (const r of reviews) { %><div class="col-md-6 col-xl-4"><article class="card review-card h-100"><div class="card-body"><div class="gold"><%= stars(r.rating) %></div><p class="review-copy"><%= r.comment %></p><small class="text-muted"><%= r.customer_name %> &middot; verified stay</small></div></article></div><% } %><% } else { %><div class="col-12"><p class="text-muted">No reviews yet.</p></div><% } %></div></section>
+<%
+const cmsData = (typeof cms !== 'undefined' && cms) ? cms : {};
+const preview = Boolean(typeof isCmsPreview !== 'undefined' && isCmsPreview);
+const pick = (sectionObj, key, fallback = '') => {
+  if (!sectionObj || typeof sectionObj !== 'object') return fallback;
+  if (preview && sectionObj.draft && sectionObj.draft[key] !== undefined && sectionObj.draft[key] !== null && sectionObj.draft[key] !== '') return sectionObj.draft[key];
+  if (sectionObj[key] !== undefined && sectionObj[key] !== null && sectionObj[key] !== '') return sectionObj[key];
+  return fallback;
+};
+const isVisible = (sectionObj, key, fallback = true) => {
+  if (!sectionObj || typeof sectionObj !== 'object') return fallback;
+  const val = (preview && sectionObj.draft && sectionObj.draft[key] !== undefined) ? sectionObj.draft[key] : sectionObj[key];
+  if (val === undefined || val === null || val === '') return fallback;
+  return val !== false && val !== 'false' && val !== 0 && val !== '0';
+};
+const homeCms = cmsData.homepage || {};
+const roomsCms = cmsData.rooms || {};
+const diningCms = cmsData.dining || {};
+const amenitiesCms = cmsData.amenities || {};
+const banquetsCms = cmsData.banquets || {};
+const announcementsList = (typeof cmsAnnouncements !== 'undefined' && Array.isArray(cmsAnnouncements)) ? cmsAnnouncements : [];
+const nowMs = Date.now();
+const activeAnnouncements = announcementsList.filter((a) => {
+  if (!a) return false;
+  if (a.is_active === false || a.is_active === 0) return false;
+  if (!preview && a.status && String(a.status).toUpperCase() !== 'PUBLISHED') return false;
+  if (a.starts_at && new Date(a.starts_at).getTime() > nowMs) return false;
+  if (a.ends_at && new Date(a.ends_at).getTime() < nowMs) return false;
+  if (a.expires_at && new Date(a.expires_at).getTime() < nowMs) return false;
+  return Boolean(a.title || a.message || a.body);
+});
+const cmsFaqList = (typeof cmsFaqs !== 'undefined' && Array.isArray(cmsFaqs))
+  ? cmsFaqs.filter((f) => f && (preview || !f.status || String(f.status).toUpperCase() === 'PUBLISHED') && f.is_active !== false && f.is_active !== 0)
+  : [];
+const baseFaqs = (typeof faqs !== 'undefined' && Array.isArray(faqs)) ? faqs : [];
+const seenFaqQuestions = new Set(baseFaqs.map((f) => String(f.question || '').trim().toLowerCase()));
+const mergedFaqs = [...baseFaqs, ...cmsFaqList.filter((f) => !seenFaqQuestions.has(String(f.question || '').trim().toLowerCase()))];
+const heroHeading = pick(homeCms, 'hero_heading', '');
+const heroSubheading = pick(homeCms, 'hero_subheading', '');
+const heroCtaText = pick(homeCms, 'cta_text', '');
+const heroCtaUrl = pick(homeCms, 'cta_url', '/rooms/');
+const heroImage = pick(homeCms, 'hero_image', '');
+const welcomeHeading = pick(homeCms, 'welcome_heading', `Welcome to ${site.hotel_name}`);
+const welcomeBody = pick(homeCms, 'welcome_body', site.about);
+const welcomeImage = pick(homeCms, 'welcome_image', heroImage || '/img/courtyard-photo.jpg');
+const welcomeCtaText = pick(homeCms, 'welcome_cta_text', 'About the hotel');
+const welcomeCtaUrl = pick(homeCms, 'welcome_cta_url', '/about/');
+%>
+
+<% if (preview) { %>
+  <div class="alert alert-warning mb-3" role="status">
+    <strong>CMS Preview Mode:</strong> Displaying draft content.
+  </div>
+<% } %>
+
+<% if (activeAnnouncements.length) { %>
+  <% for (const ann of activeAnnouncements) { %>
+    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="region" aria-label="Hotel announcement">
+      <div>
+        <% if (ann.title) { %><strong><%= ann.title %></strong> <% } %>
+        <span><%= ann.message || ann.body %></span>
+      </div>
+      <% if (ann.link_url) { %>
+        <a class="btn btn-sm btn-outline-dark" href="<%= ann.link_url %>"><%= ann.cta_text || 'Learn more' %></a>
+      <% } %>
+    </div>
+  <% } %>
+<% } %>
+
+<% if (isVisible(homeCms, 'show_hero', true) && (heroHeading || heroSubheading || heroCtaText)) { %>
+<section class="card border-0 bg-light mb-4 overflow-hidden">
+  <div class="row g-0 align-items-center">
+    <div class="<%= heroImage ? 'col-lg-7' : 'col-12' %> p-4 p-lg-5">
+      <% if (heroHeading) { %><h2 class="h2 mb-2"><%= heroHeading %></h2><% } %>
+      <% if (heroSubheading) { %><p class="lead text-muted mb-3"><%= heroSubheading %></p><% } %>
+      <% if (heroCtaText) { %><a class="btn btn-primary" href="<%= heroCtaUrl %>"><%= heroCtaText %></a><% } %>
+    </div>
+    <% if (heroImage) { %>
+      <div class="col-lg-5">
+        <img src="<%= mediaUrl(heroImage) %>" alt="<%= heroHeading || site.hotel_name %>" class="w-100 h-100" style="min-height:220px;max-height:320px;object-fit:cover;">
+      </div>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<% if (isVisible(homeCms, 'show_welcome', true)) { %>
+<section class="hotel-intro">
+  <div>
+    <h2><%= welcomeHeading %></h2>
+    <p class="lead"><%= welcomeBody %></p>
+    <div style="width:48px;height:2px;background:var(--brass);margin:1rem 0 1.25rem;"></div>
+    <a href="<%= welcomeCtaUrl %>"><%= welcomeCtaText %> &rarr;</a>
+    <% if (rating.n && !(typeof demoMode !== 'undefined' && demoMode)) { %>
+      <p class="hotel-rating mt-3 mb-0">
+        <span class="gold"><strong><%= Number(rating.avg).toFixed(1) %> / 5</strong></span>
+        <span>Based on <%= rating.n %> verified guest review(s)</span>
+      </p>
+    <% } %>
+  </div>
+  <div>
+    <img src="<%= mediaUrl(welcomeImage) %>" alt="<%= site.hotel_name %> courtyard" class="rounded-2 w-100" style="height:260px;object-fit:cover;">
+  </div>
+</section>
+<% } %>
+
+<% if (isVisible(homeCms, 'show_rooms', true)) { %>
+<section>
+  <div class="section-heading">
+    <div>
+      <h2><%= pick(roomsCms, 'heading', 'Rooms & Suites') %></h2>
+    </div>
+    <div class="d-flex flex-wrap gap-3">
+      <a href="/compare/">Compare Categories</a>
+      <a href="/rooms/">View All Rooms &rarr;</a>
+    </div>
+  </div>
+  <div class="row g-4">
+    <% if (roomTypes.length) { %>
+      <% for (const t of roomTypes.slice(0, 3)) { %>
+        <div class="col-md-4"><%- include('../partials/roomCard', { t }) %></div>
+      <% } %>
+    <% } else { %>
+      <div class="col-12">
+        <div class="empty-state">
+          <h3>No rooms listed yet</h3>
+          <p>Contact the hotel front desk for current room availability.</p>
+          <a href="/contact/">Contact Us</a>
+        </div>
+      </div>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<% if (isVisible(homeCms, 'show_dining', true) || isVisible(homeCms, 'show_amenities', true)) { %>
+<section class="home-split-band">
+  <div class="row g-4 align-items-center">
+    <% if (isVisible(homeCms, 'show_dining', true)) { %>
+    <div class="col-lg-6">
+      <div class="home-dining-box">
+        <img src="<%= mediaUrl(pick(diningCms, 'image', '/img/dining-photo.jpg')) %>" alt="Hotel dining room" class="rounded-2" style="width:240px;height:170px;object-fit:cover;flex:none;" decoding="async">
+        <div>
+          <h2 class="h3 mb-2"><%= pick(diningCms, 'heading', 'Dining') %></h2>
+          <p class="text-muted small mb-3"><%= pick(diningCms, 'summary', 'Enjoy a variety of Indian and international cuisines at our signature restaurant.') %></p>
+          <a class="btn btn-outline-dark btn-sm" href="/dining/"><%= pick(diningCms, 'cta_text', 'Explore Dining') %></a>
+        </div>
+      </div>
+    </div>
+    <% } %>
+    <% if (isVisible(homeCms, 'show_amenities', true)) { %>
+    <div class="col-lg-6">
+      <h2 class="h3 mb-3"><%= pick(amenitiesCms, 'heading', 'Amenities') %></h2>
+      <div class="amenities-grid">
+        <% const cmsAmenityItems = Array.isArray(amenitiesCms.items) && amenitiesCms.items.length ? amenitiesCms.items : null; %>
+        <% if (cmsAmenityItems) { %>
+          <% for (const am of cmsAmenityItems) { %>
+            <div class="amenity-item">
+              <span><%= typeof am === 'string' ? am : (am.title || am.name || '') %></span>
+            </div>
+          <% } %>
+        <% } else { %>
+        <div class="amenity-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          <span>Free Wi-Fi</span>
+        </div>
+        <div class="amenity-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/></svg>
+          <span>Fitness Centre</span>
+        </div>
+        <div class="amenity-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>
+          <span>Swimming Pool</span>
+        </div>
+        <div class="amenity-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/></svg>
+          <span>Parking</span>
+        </div>
+        <div class="amenity-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12h20"/><path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8"/><path d="M12 2a4 4 0 0 0-4 4v2h8V6a4 4 0 0 0-4-4Z"/></svg>
+          <span>Room Service</span>
+        </div>
+        <div class="amenity-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>24/7 Reception</span>
+        </div>
+        <% } %>
+      </div>
+    </div>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<% if (isVisible(homeCms, 'show_banquets', true)) { %>
+<section class="row g-4 align-items-center mb-4">
+  <div class="col-lg-6">
+    <img src="<%= mediaUrl(pick(banquetsCms, 'image', '/img/banquet-photo.jpg')) %>" alt="Events and celebrations hall" class="rounded-2 w-100" style="height:240px;object-fit:cover;" decoding="async">
+  </div>
+  <div class="col-lg-6">
+    <h2 class="h3 mb-2"><%= pick(banquetsCms, 'heading', 'Events & Celebrations') %></h2>
+    <p class="text-muted mb-3"><%= pick(banquetsCms, 'summary', 'The perfect setting for weddings, conferences, and special occasions.') %></p>
+    <a class="btn btn-outline-dark btn-sm" href="/banquets/"><%= pick(banquetsCms, 'cta_text', 'Plan an Event') %></a>
+  </div>
+</section>
+<% } %>
+
+<% if (isVisible(homeCms, 'show_reviews', true) && reviews && reviews.length && !(typeof demoMode !== 'undefined' && demoMode)) { %>
+<section class="mb-4">
+  <div class="section-heading">
+    <div>
+      <h2 class="h3">Guest Reviews</h2>
+      <p class="text-muted small mb-0">Verified feedback from recent stays</p>
+    </div>
+    <a href="/reviews/">All Reviews &rarr;</a>
+  </div>
+  <div class="row g-3">
+    <% for (const r of reviews) { %>
+      <div class="col-md-4">
+        <article class="card review-card h-100">
+          <div class="card-body">
+            <p class="gold mb-2" aria-label="<%= r.rating %> out of 5 stars"><%= stars(r.rating) %></p>
+            <p class="review-copy mb-2"><%= r.comment %></p>
+            <small class="text-muted"><%= r.customer_name %> &middot; Verified Stay</small>
+          </div>
+        </article>
+      </div>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<% if (isVisible(homeCms, 'show_faqs', true) && mergedFaqs.length) { %>
+<section class="home-faq-section mb-0">
+  <div class="section-heading">
+    <div>
+      <h2 class="h3">Frequently Asked Questions</h2>
+      <p class="text-muted small mb-0">Helpful details about booking, check-in, and Pay at Hotel</p>
+    </div>
+    <a href="/faq/">All FAQs &rarr;</a>
+  </div>
+  <div class="faq-list">
+    <% for (const f of mergedFaqs) { %>
+      <details class="faq-item">
+        <summary><%= f.question %></summary>
+        <div class="faq-answer"><%= f.answer %></div>
+      </details>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
 <%- include('../layouts/bottom') %>

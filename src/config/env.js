@@ -24,6 +24,10 @@ const config = {
   uploadsDir: path.join(ROOT_DIR, "public", "uploads"),
   viewsDir: path.join(ROOT_DIR, "src", "views"),
   isVercel: Boolean(process.env.VERCEL),
+  production: process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL),
+  demoMode: envBool("DEMO_MODE", false),
+  appUrl: process.env.APP_URL || "http://localhost:8000",
+  embeddedDb: process.env.LOCAL_DATABASE_PATH || "",
 
   debug: envBool("DEBUG", false),
   port: Number(process.env.PORT || 8000),

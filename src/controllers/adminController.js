@@ -21,6 +21,89 @@ const { cleanMobile, isCardNumberLike, isEmail, parsePositiveInt } = require("..
 const { buildPaymentFields, sendInvoicePdf } = require("./customerController");
 const { getCrudSpecs, loadCrudLookups } = require("./adminCrudConfig");
 
+function dashboardBounds(start, end) {
+  const offset = process.env.HOTEL_UTC_OFFSET || "+05:30";
+  if (require("../config/env").dbEngine === "mysql") {
+    return [`${start} 00:00:00`, `${end} 23:59:59.999999`];
+  }
+  return [`${start}T00:00:00${offset}`, `${end}T23:59:59.999999${offset}`];
+}
+
+async function safeRevenueSum(sql, params) {
+  try {
+    const row = await queryOne(sql, params);
+    return Number(row?.total || 0);
+  } catch (_err) {
+    return 0;
+  }
+}
+
+function addDaysIso(isoDate, deltaDays) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
+function toIsoDate(val) {
+  if (!val) return "";
+  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  return String(val).slice(0, 10);
+}
+
+async function computeRevenueRange(bounds) {
+  const [roomRevenue, restaurantRevenue, banquetRevenue, otherServices] = await Promise.all([
+    safeRevenueSum(
+      "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE status = 'SUCCESS' AND COALESCE(verified_at, created_at) BETWEEN ? AND ?",
+      bounds
+    ),
+    safeRevenueSum(
+      "SELECT COALESCE(SUM(total), 0) AS total FROM restaurant_orders WHERE status <> 'CANCELLED' AND created_at BETWEEN ? AND ?",
+      bounds
+    ),
+    safeRevenueSum(
+      "SELECT COALESCE(SUM(quoted_amount), 0) AS total FROM venue_reservations WHERE kind = 'BANQUET' AND status <> 'CANCELLED' AND starts_at BETWEEN ? AND ?",
+      bounds
+    ),
+    safeRevenueSum(
+      "SELECT COALESCE(SUM(quantity * unit_price), 0) AS total FROM service_orders WHERE status <> 'CANCELLED' AND created_at BETWEEN ? AND ?",
+      bounds
+    ),
+  ]);
+  const totalRevenue = Number((roomRevenue + restaurantRevenue + banquetRevenue + otherServices).toFixed(2));
+  return { roomRevenue, restaurantRevenue, banquetRevenue, otherServices, totalRevenue };
+}
+
+async function buildCalendarEvents(today, todaySummary) {
+  const rangeStart = addDaysIso(today, -45);
+  const rangeEnd = addDaysIso(today, 45);
+  const events = {};
+  for (let offset = -45; offset <= 45; offset += 1) {
+    events[addDaysIso(today, offset)] = { arrivals: 0, departures: 0, stayOvers: 0 };
+  }
+  const rows = await query(
+    "SELECT check_in, check_out FROM bookings WHERE status <> 'CANCELLED' AND check_out >= ? AND check_in <= ?",
+    [rangeStart, rangeEnd]
+  );
+  for (const row of rows) {
+    const ci = toIsoDate(row.check_in);
+    const co = toIsoDate(row.check_out);
+    if (events[ci]) events[ci].arrivals += 1;
+    if (events[co]) events[co].departures += 1;
+    if (ci && co && ci < co) {
+      const stayStart = ci < rangeStart ? rangeStart : addDaysIso(ci, 1);
+      const stayEnd = co > rangeEnd ? rangeEnd : addDaysIso(co, -1);
+      for (let cur = stayStart; cur <= stayEnd; cur = addDaysIso(cur, 1)) {
+        if (events[cur]) events[cur].stayOvers += 1;
+      }
+    }
+  }
+  events[today] = {
+    arrivals: todaySummary.arrivalsCount,
+    departures: todaySummary.departuresCount,
+    stayOvers: todaySummary.stayOvers,
+  };
+  return events;
+}
+
 async function dashboard(req, res, next) {
   try {
     await bookingService.refreshReservations();
@@ -43,25 +126,130 @@ async function dashboard(req, res, next) {
     const activeRow = await queryOne(
       "SELECT COUNT(*) AS cnt FROM bookings WHERE status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')"
     );
-    const queueRow = await queryOne("SELECT COUNT(*) AS cnt FROM tasks WHERE status <> 'DONE'");
+    const queueRow = await queryOne("SELECT COUNT(*) AS cnt FROM tasks WHERE status NOT IN ('DONE', 'INSPECTED')");
     const today = rules.todayIso();
+    const [calYear, calMonth] = today.split("-").map(Number);
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const monthEnd = new Date(Date.UTC(calYear, calMonth, 0)).toISOString().slice(0, 10);
+    const monthLabel = new Date(Date.UTC(calYear, calMonth - 1, 1)).toLocaleString("en-US", {
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    const todayBounds = dashboardBounds(today, today);
+    const monthBounds = dashboardBounds(monthStart, monthEnd);
+    const yearBounds = dashboardBounds(`${calYear}-01-01`, `${calYear}-12-31`);
+
     const arrivalTodayAll = await queryOne(
-      "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'CHECKED_IN' THEN 1 ELSE 0 END) AS checked_in FROM bookings WHERE check_in = ? AND status <> 'CANCELLED'",
+      "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'CHECKED_IN' THEN 1 ELSE 0 END) AS checked_in, SUM(CASE WHEN status IN ('CONFIRMED', 'CHECKED_IN') THEN 1 ELSE 0 END) AS confirmed FROM bookings WHERE check_in = ? AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')",
+      [today]
+    );
+    const departureTodayAll = await queryOne(
+      "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'CHECKED_OUT' THEN 1 ELSE 0 END) AS checked_out FROM bookings WHERE check_out = ? AND status IN ('CHECKED_IN', 'CHECKED_OUT')",
+      [today]
+    );
+    const stayOverRow = await queryOne(
+      "SELECT COUNT(*) AS cnt FROM bookings WHERE status = 'CHECKED_IN' AND check_out > ?",
       [today]
     );
     const lowStock = await query("SELECT * FROM inventory WHERE quantity <= reorder_level ORDER BY name");
     const pendingRow = await queryOne("SELECT COUNT(*) AS cnt FROM payments WHERE status = 'PENDING'");
+    const roomsList = await query(
+      `SELECT r.id, r.number, r.floor, r.status, rt.name AS room_type_name
+       FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
+       WHERE r.is_active = 1
+       ORDER BY r.number LIMIT 18`
+    );
+    const todayArrivals = await query(
+      `SELECT b.id, b.reference, b.guests, b.status, u.full_name AS customer_name, r.number AS room_number
+       FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
+       WHERE b.check_in = ? AND b.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+       ORDER BY b.created_at DESC`,
+      [today]
+    );
+    const todayDepartures = await query(
+      `SELECT b.id, b.reference, b.guests, b.status, u.full_name AS customer_name, r.number AS room_number
+       FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
+       WHERE b.check_out = ? AND b.status IN ('CHECKED_IN', 'CHECKED_OUT')
+       ORDER BY b.check_out ASC, b.created_at DESC`,
+      [today]
+    );
+    const taskSummary = await query("SELECT kind, status, COUNT(*) AS cnt FROM tasks GROUP BY kind, status");
+    const hkRow = await queryOne(
+      `SELECT
+         SUM(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END) AS to_clean,
+         SUM(CASE WHEN status = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS in_progress,
+         SUM(CASE WHEN status IN ('DONE', 'INSPECTED') THEN 1 ELSE 0 END) AS completed
+       FROM tasks
+       WHERE kind = 'HOUSEKEEPING'`
+    );
+    const maintRow = await queryOne(
+      `SELECT
+         SUM(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END) AS open_cnt,
+         SUM(CASE WHEN status = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS in_progress,
+         SUM(CASE WHEN status IN ('DONE', 'INSPECTED') AND created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS resolved_today
+       FROM tasks
+       WHERE kind = 'MAINTENANCE'`,
+      todayBounds
+    );
+
+    const [todayRev, monthRev, yearRev] = await Promise.all([
+      computeRevenueRange(todayBounds),
+      computeRevenueRange(monthBounds),
+      computeRevenueRange(yearBounds),
+    ]);
+    const revenueToday = todayRev.roomRevenue;
+    const roomRevenue = monthRev.roomRevenue;
+    const revenueRanges = {
+      today: todayRev,
+      month: monthRev,
+      year: yearRev,
+    };
 
     const statMap = Object.fromEntries(stats);
+    const totalRooms = Number(statMap["Total rooms"] || 0);
+    const occupiedRooms = Number(statMap["Occupied rooms"] || 0);
+    const expectedArrivals = Number(arrivalTodayAll?.total || 0);
+    const expectedDepartures = Number(departureTodayAll?.total || 0);
+
     const kpis = {
+      occupancyPct: totalRooms ? Math.round((occupiedRooms / totalRooms) * 100) : 0,
       activeBookings: Number(activeRow?.cnt || 0),
       availableRooms: Number(statMap["Available rooms"] || 0),
-      totalRooms: Number(statMap["Total rooms"] || 0),
-      occupiedRooms: Number(statMap["Occupied rooms"] || 0),
-      expectedArrivals: Number(arrivalTodayAll?.total || 0),
+      totalRooms,
+      occupiedRooms,
+      expectedArrivals,
+      confirmedArrivals: Number(arrivalTodayAll?.confirmed || 0),
       checkedInArrivals: Number(arrivalTodayAll?.checked_in || 0),
+      expectedDepartures,
+      checkedOutDepartures: Number(departureTodayAll?.checked_out || 0),
+      revenueToday,
+      revenueMonth: roomRevenue,
       housekeepingQueue: Number(queueRow?.cnt || 0),
     };
+
+    const calendarSummary = {
+      today,
+      monthLabel,
+      arrivalsCount: expectedArrivals,
+      departuresCount: expectedDepartures,
+      stayOvers: Number(stayOverRow?.cnt || 0),
+    };
+    const calendarEvents = await buildCalendarEvents(today, calendarSummary);
+
+    const housekeepingStats = {
+      toClean: Number(hkRow?.to_clean || 0),
+      inProgress: Number(hkRow?.in_progress || 0),
+      completed: Number(hkRow?.completed || 0),
+    };
+
+    const maintenanceStats = {
+      open: Number(maintRow?.open_cnt || 0),
+      inProgress: Number(maintRow?.in_progress || 0),
+      resolvedToday: Number(maintRow?.resolved_today || 0),
+    };
+
+    const revenueOverview = monthRev;
 
     res.render("manage/dashboard", {
       title: "Admin dashboard",
@@ -69,10 +257,23 @@ async function dashboard(req, res, next) {
       moneyStats,
       charts,
       recent,
+      recentReservations: recent,
       recentTransactions,
       kpis,
       lowStock,
       pendingPayments: Number(pendingRow?.cnt || 0),
+      roomsGrid: roomsList,
+      roomsList,
+      todayArrivals,
+      todayDepartures,
+      taskSummary,
+      calendarSummary,
+      calendarEvents,
+      housekeepingStats,
+      maintenanceStats,
+      revenueOverview,
+      revenueRanges,
+      todayIso: today,
     });
   } catch (err) {
     next(err);
@@ -206,42 +407,144 @@ async function crudDelete(req, res, next) {
   }
 }
 
+function csvCell(val) {
+  const s = val == null ? "" : String(val);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
 async function bookingList(req, res, next) {
   try {
     const status = String(req.query.status || "").trim();
+    const roomType = String(req.query.room_type || "").trim();
     const q = String(req.query.q || "").trim();
+    const dateParam = String(req.query.date || "").trim();
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : "";
+    const fromParam = String(req.query.from || "").trim();
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(fromParam) ? fromParam : "";
+    const toParam = String(req.query.to || "").trim();
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(toParam) ? toParam : "";
+    const isCsv = String(req.query.export || "").trim().toLowerCase() === "csv";
+
     const conds = [];
     const params = [];
     if (status && BOOKING_STATUSES.includes(status)) {
       conds.push("b.status = ?");
       params.push(status);
     }
+    if (roomType) {
+      conds.push("rt.name = ?");
+      params.push(roomType);
+    }
     if (q) {
-      conds.push("(b.reference LIKE ? OR u.full_name LIKE ? OR u.email LIKE ?)");
-      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      conds.push("(b.reference LIKE ? OR u.full_name LIKE ? OR u.email LIKE ? OR r.number LIKE ?)");
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    if (date) {
+      conds.push("(b.check_in = ? OR b.check_out = ? OR (b.check_in <= ? AND b.check_out > ? AND b.status = 'CHECKED_IN'))");
+      params.push(date, date, date, date);
+      if (!status) {
+        conds.push("b.status <> 'CANCELLED'");
+      }
+    }
+    if (from) {
+      conds.push("b.check_in >= ?");
+      params.push(from);
+    }
+    if (to) {
+      conds.push("b.check_in <= ?");
+      params.push(to);
     }
     const whereSql = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
-    const bookings = await query(
-      `SELECT b.*, u.full_name AS customer_name, r.number AS room_number, rt.name AS room_type_name
-       FROM bookings b
-       JOIN users u ON b.customer_id = u.id
-       JOIN rooms r ON b.room_id = r.id
-       JOIN room_types rt ON r.room_type_id = rt.id
-       ${whereSql}
-       ORDER BY b.created_at DESC LIMIT 100`,
-      params
-    );
+    const limitSql = isCsv ? "" : "LIMIT 100";
+
+    const [bookings, countRows, rtRows] = await Promise.all([
+      query(
+        `SELECT b.*, u.full_name AS customer_name, u.email AS customer_email, r.number AS room_number, rt.name AS room_type_name
+         FROM bookings b
+         JOIN users u ON b.customer_id = u.id
+         JOIN rooms r ON b.room_id = r.id
+         JOIN room_types rt ON r.room_type_id = rt.id
+         ${whereSql}
+         ORDER BY b.created_at DESC ${limitSql}`,
+        params
+      ),
+      query("SELECT status, COUNT(*) AS cnt FROM bookings GROUP BY status"),
+      query("SELECT name FROM room_types ORDER BY name"),
+    ]);
+
+    const counts = {
+      total: 0,
+      PENDING: 0,
+      CONFIRMED: 0,
+      CHECKED_IN: 0,
+      CHECKED_OUT: 0,
+      CANCELLED: 0,
+    };
+    for (const cr of countRows) {
+      const cnt = Number(cr.cnt || 0);
+      counts.total += cnt;
+      if (Object.prototype.hasOwnProperty.call(counts, cr.status)) {
+        counts[cr.status] = cnt;
+      }
+    }
+    const roomTypes = rtRows.map((r) => r.name);
 
     const rows = [];
     for (const b of bookings) {
       rows.push({ booking: b, bill: await billingService.statement(b) });
     }
+
+    if (isCsv) {
+      const header = [
+        "Reference",
+        "Guest Name",
+        "Email",
+        "Room",
+        "Room Type",
+        "Check-in",
+        "Check-out",
+        "Guests",
+        "Amount",
+        "Status",
+        "Payment Status",
+      ];
+      const lines = [header.map(csvCell).join(",")];
+      for (const { booking: b, bill } of rows) {
+        lines.push(
+          [
+            b.reference,
+            b.customer_name,
+            b.customer_email || "",
+            b.room_number,
+            b.room_type_name || "",
+            toIsoDate(b.check_in),
+            toIsoDate(b.check_out),
+            b.guests,
+            Number(bill?.payable ?? b.total ?? 0).toFixed(2),
+            b.status,
+            bill?.state || "",
+          ]
+            .map(csvCell)
+            .join(",")
+        );
+      }
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="reservations.csv"');
+      return res.send(lines.join("\r\n"));
+    }
+
     res.render("manage/bookings", {
-      title: "Bookings",
+      title: "Reservations",
       rows,
+      counts,
+      roomTypes,
       statuses: BOOKING_STATUSES,
       status,
+      roomType,
       q,
+      date,
+      from,
+      to,
     });
   } catch (err) {
     next(err);
@@ -250,6 +553,7 @@ async function bookingList(req, res, next) {
 
 async function bookingNew(req, res, next) {
   try {
+    require('../services/authorizationService').assertCan(req.user, 'bookings.create', { department: 'RECEPTION' });
     const rooms = await query(
       `SELECT r.id, r.number, rt.name AS room_type_name
        FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
@@ -324,7 +628,7 @@ async function bookingNew(req, res, next) {
             actor: req.user,
           });
           await audit(req, `Created booking ${obj.reference}`);
-          return res.redirect(`/panel/bookings/${obj.id}/`);
+          return res.redirect(`/${req.user.role === 'ADMIN' ? 'panel' : 'staff'}/bookings/${obj.id}/`);
         } catch (err) {
           if (err instanceof bookingService.BookingError) {
             req.flash("error", err.message);
@@ -372,7 +676,7 @@ async function bookingDetail(req, res, next) {
     const pk = parsePositiveInt(req.params.pk);
     if (!pk) return res.status(404).render("errors/404");
     const b = await queryOne(
-      `SELECT b.*, u.full_name AS customer_name, r.number AS room_number, rt.name AS room_type_name
+      `SELECT b.*, u.full_name AS customer_name, r.number AS room_number, r.room_type_id, rt.name AS room_type_name
        FROM bookings b
        JOIN users u ON b.customer_id = u.id
        JOIN rooms r ON b.room_id = r.id
@@ -391,9 +695,8 @@ async function bookingDetail(req, res, next) {
        WHERE bh.booking_id = ? ORDER BY bh.created_at ASC, bh.id ASC`,
       [b.id]
     );
-    const rooms = await query(
-      "SELECT r.id, r.number, rt.name AS room_type_name FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id WHERE r.is_active = 1 ORDER BY r.number"
-    );
+    const roomInventory = await bookingService.getRoomInventoryForBooking(b);
+    const rooms = roomInventory.rooms;
 
     const modifyFields = normalizeFields(
       [
@@ -418,6 +721,9 @@ async function bookingDetail(req, res, next) {
       { name: "reference", label: "Reference", type: "text", maxLength: 60 },
     ]);
 
+    if (req.get('X-Requested-With') === 'XMLHttpRequest') return res.render('partials/reservationDetails', {
+      b, bill, payments, refunds, history, roomInventory, paymentKey: crypto.randomUUID(), today: rules.todayIso(),
+    });
     return res.render("manage/booking_detail", {
       title: b.reference,
       b,
@@ -428,6 +734,7 @@ async function bookingDetail(req, res, next) {
       payments,
       refunds,
       history,
+      roomInventory,
       showBooking: false,
     });
   } catch (err) {
@@ -445,11 +752,33 @@ async function bookingAction(req, res, next) {
     const action = req.params.action;
     try {
       if (action === "confirm") {
-        await bookingService.confirmBooking(pk, req.user);
+        const roomId = parsePositiveInt(req.body.room_id);
+        const note = String(req.body.reason || "").trim();
+        if (roomId || note) {
+          await bookingService.confirmBooking(pk, req.user, null, {
+            ...(roomId ? { roomId } : {}),
+            ...(note ? { note } : {}),
+          });
+        } else {
+          await bookingService.confirmBooking(pk, req.user);
+        }
+      } else if (action === "reject") {
+        await bookingService.rejectBooking(pk, req.user, req.body.reason);
+      } else if (action === "reassign") {
+        const newRoomId = parsePositiveInt(req.body.room_id || req.body.new_room_id || req.body.room);
+        await bookingService.reassignRoom(pk, newRoomId, req.user, req.body.reason);
       } else if (action === "cancel") {
         await bookingService.cancelBooking(pk, req.user, Boolean(req.body.waive));
       } else if (action === "checkin") {
-        await bookingService.checkIn(pk, req.user);
+        const checks = req.body.require_explicit === "1"
+          ? {
+              requireExplicit: true,
+              identityVerified: req.body.identity_verified === "1" || req.body.identity_verified === "true" || req.body.identity_verified === "on",
+              roomReady: req.body.room_ready === "1" || req.body.room_ready === "true" || req.body.room_ready === "on",
+              occupancyVerified: req.body.occupancy_verified === "1" || req.body.occupancy_verified === "true" || req.body.occupancy_verified === "on",
+            }
+          : {};
+        await bookingService.checkIn(pk, req.user, checks);
       } else if (action === "checkout") {
         await bookingService.checkOut(pk, req.user, Boolean(req.body.allow_due));
       } else if (action === "modify") {
@@ -465,16 +794,16 @@ async function bookingAction(req, res, next) {
         const amount = Number(req.body.amount);
         const method = String(req.body.method || "").trim();
         const reference = String(req.body.reference || "").trim();
-        if (!Number.isFinite(amount) || amount < 1 || !["UPI", "CARD", "CASH"].includes(method) || isCardNumberLike(reference)) {
+        if (!Number.isFinite(amount) || amount < 1 || method !== "CASH" || isCardNumberLike(reference)) {
           throw new billingService.PaymentError("Enter a valid amount and reference.");
         }
-        await billingService.recordPayment(pk, { amount, method, reference, verifiedBy: req.user });
+        await billingService.recordPayment(pk, { amount, method, reference, verifiedBy: req.user, idempotencyKey: req.body.idempotency_key });
       } else if (action === "refund") {
         const amount = Number(req.body.amount);
         const method = String(req.body.method || "").trim();
         const reason = String(req.body.reason || "").trim();
         const reference = String(req.body.reference || "").trim();
-        if (!Number.isFinite(amount) || amount < 1 || !["UPI", "CARD", "CASH"].includes(method) || !reason) {
+        if (!Number.isFinite(amount) || amount < 1 || method !== "CASH" || !reason) {
           throw new billingService.PaymentError("Enter a valid amount and reason.");
         }
         await billingService.recordRefund(pk, { amount, method, reason, actor: req.user, reference });
@@ -534,19 +863,25 @@ async function payments(req, res, next) {
     const paymentList = await query(sql, params);
 
     const allBookings = await query(
-      `SELECT b.*, u.full_name AS customer_name
-       FROM bookings b JOIN users u ON b.customer_id = u.id
+      `SELECT b.*, u.full_name AS customer_name, r.number AS room_number
+       FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
        ORDER BY b.created_at DESC`
     );
-    const openBills = [];
-    for (const b of allBookings) {
-      const bill = await billingService.statement(b);
-      if (bill.balance > 0 || bill.refund_due > 0) {
-        openBills.push({ booking: b, bill });
-      }
-      if (openBills.length >= 200) break;
-    }
+    const folios = await Promise.all(allBookings.map(async booking => ({booking,bill:await billingService.statement(booking)})));
+    const openBills = folios.filter(({bill})=>bill.balance > 0 || bill.refund_due > 0);
 
+    const operationsFinance = require('../services/operationsService');
+    const eventRows = await query(`SELECT v.id,u.full_name FROM event_folios ef JOIN venue_reservations v ON v.id=ef.reservation_id JOIN users u ON u.id=v.customer_id ORDER BY v.id DESC`);
+    const tableRows = await query(`SELECT o.id,u.full_name FROM restaurant_bills rb JOIN restaurant_orders o ON o.id=rb.order_id JOIN users u ON u.id=o.customer_id WHERE o.booking_id IS NULL ORDER BY o.id DESC`);
+    const operationalFolios = [];
+    for (const event of eventRows) {
+      const bill=await operationsFinance.eventStatement(req.user,event.id);
+      operationalFolios.push({reference:`EVENT-${event.id}`,guest:event.full_name,source:'Event',url:`/operations/banquet/${event.id}/folio/`,total:bill.total,paid:bill.collected-bill.refunded,balance:bill.balance,refund_due:bill.refund_due});
+    }
+    for (const order of tableRows) {
+      const bill=await operationsFinance.tableOrderStatement(req.user,order.id);
+      operationalFolios.push({reference:`DINING-${order.id}`,guest:order.full_name,source:'Restaurant',url:`/operations/restaurant/orders/${order.id}/bill/`,total:bill.total,paid:bill.collected-bill.refunded,balance:bill.balance,refund_due:bill.refund_due});
+    }
     const refunds = await query(
       "SELECT rf.*, b.reference AS booking_reference FROM refunds rf JOIN bookings b ON rf.booking_id = b.id ORDER BY rf.created_at DESC LIMIT 100"
     );
@@ -554,13 +889,50 @@ async function payments(req, res, next) {
       "SELECT i.*, u.full_name AS customer_name FROM invoices i JOIN bookings b ON i.booking_id = b.id JOIN users u ON b.customer_id = u.id ORDER BY i.issued_at DESC LIMIT 100"
     );
 
+    const otherCash = await query(`SELECT e.id, e.amount, e.kind, e.created_at, e.note AS reference,
+      v.id AS target_id, u.full_name AS customer_name, 'EVENT' AS source
+      FROM event_cash_entries e JOIN venue_reservations v ON v.id=e.reservation_id JOIN users u ON u.id=v.customer_id
+      UNION ALL SELECT e.id, e.amount, e.kind, e.created_at, e.note AS reference,
+      o.id AS target_id, u.full_name AS customer_name, 'RESTAURANT' AS source
+      FROM restaurant_cash_entries e JOIN restaurant_orders o ON o.id=e.order_id JOIN users u ON u.id=o.customer_id
+      ORDER BY created_at DESC LIMIT 200`);
+    const roomCash = paymentList.map(p=>({...p, source:'ROOM', receipt_url:`/finance/receipts/${p.id}/`, folio_url:`/panel/bookings/${p.booking_id}/`}));
+    const cashTransactions = roomCash.concat(otherCash.map(p=>({...p, method:'CASH', status:'SUCCESS',
+      booking_reference:p.source+'-'+p.target_id, amount:p.kind==='REFUND'?-Number(p.amount):Number(p.amount),
+      receipt_url:p.source==='EVENT'?`/operations/event-receipts/${p.id}/`:`/operations/restaurant-receipts/${p.id}/`,
+      folio_url:p.source==='EVENT'?`/operations/banquet/${p.target_id}/folio/`:`/operations/restaurant/orders/${p.target_id}/bill/`
+    }))).filter(p=>!status||p.status===status).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    const operationalInvoiceRows=await query(`SELECT i.number,i.total,i.created_at AS issued_at,i.reservation_id AS target_id,u.full_name AS customer_name,'EVENT' AS source
+      FROM event_invoices i JOIN venue_reservations v ON v.id=i.reservation_id JOIN users u ON u.id=v.customer_id
+      UNION ALL SELECT rb.invoice_number AS number,rb.total,rb.created_at AS issued_at,rb.order_id AS target_id,u.full_name AS customer_name,'RESTAURANT' AS source
+      FROM restaurant_bills rb JOIN restaurant_orders o ON o.id=rb.order_id JOIN users u ON u.id=o.customer_id WHERE rb.invoice_data <> ''`);
+    const allInvoices=invoices.map(i=>({...i,pdf_url:`/panel/bookings/${i.booking_id}/invoice/`})).concat(operationalInvoiceRows.map(i=>({...i,pdf_url:i.source==='EVENT'?`/operations/banquet/${i.target_id}/invoice/`:`/operations/restaurant/orders/${i.target_id}/invoice/`}))).sort((a,b)=>new Date(b.issued_at)-new Date(a.issued_at));
+    const allRefunds=refunds.concat(otherCash.filter(p=>p.kind==='REFUND').map(p=>({...p,booking_reference:p.source+'-'+p.target_id,reason:p.reference}))).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    const bounds = dashboardBounds(rules.todayIso(), rules.todayIso());
+    const [collections, returned, invoiced, pending] = await Promise.all([
+      queryOne("SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE status = 'SUCCESS' AND method = 'CASH' AND COALESCE(verified_at,created_at) BETWEEN ? AND ?", bounds),
+      queryOne("SELECT COALESCE(SUM(amount),0) AS amount FROM refunds WHERE created_at BETWEEN ? AND ?", bounds),
+      queryOne("SELECT COALESCE(SUM(total),0) AS amount FROM invoices"),
+      queryOne("SELECT COUNT(*) AS n FROM payments WHERE status = 'PENDING'")
+    ]);
+    const operationalCash = await queryOne(`SELECT COALESCE(SUM(CASE WHEN kind='COLLECT' THEN amount ELSE 0 END),0) AS collected,
+      COALESCE(SUM(CASE WHEN kind='REFUND' THEN amount ELSE 0 END),0) AS refunded
+      FROM (SELECT kind,amount,created_at FROM event_cash_entries UNION ALL SELECT kind,amount,created_at FROM restaurant_cash_entries) entries
+      WHERE created_at BETWEEN ? AND ?`, bounds);
+    const operationalInvoices = await queryOne(`SELECT
+      (SELECT COALESCE(SUM(total),0) FROM event_invoices) +
+      (SELECT COALESCE(SUM(total),0) FROM restaurant_bills WHERE invoice_data <> '') AS total`);
+    collections.amount=Number(collections.amount)+Number(operationalCash.collected);
+    returned.amount=Number(returned.amount)+Number(operationalCash.refunded);
+    invoiced.amount=Number(invoiced.amount)+Number(operationalInvoices.total);
     res.render("manage/payments", {
-      title: "Payments and billing",
-      payments: paymentList,
+      title: "Billing & Finance", folios, operationalFolios,
+      financeStats: { cash: Number(collections.amount), net: Number(collections.amount)-Number(returned.amount), invoiced: Number(invoiced.amount), pending: Number(pending.n), outstanding: folios.reduce((s,x)=>s+x.bill.balance,0)+operationalFolios.reduce((s,x)=>s+x.balance,0), refunds: folios.reduce((s,x)=>s+x.bill.refund_due,0)+operationalFolios.reduce((s,x)=>s+x.refund_due,0) },
+      payments: cashTransactions,
       status,
       openBills,
-      refunds,
-      invoices,
+      refunds: allRefunds,
+      invoices: allInvoices,
     });
   } catch (err) {
     next(err);
@@ -570,20 +942,122 @@ async function payments(req, res, next) {
 async function customers(req, res, next) {
   try {
     const q = String(req.query.q || "").trim();
+    const today = rules.todayIso();
     const params = [];
     let whereSql = "WHERE u.role = 'CUSTOMER'";
     if (q) {
       whereSql += " AND (u.full_name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ?)";
       params.push(`%${q}%`, `%${q}%`, `%${q}%`);
     }
-    const list = await query(
-      `SELECT u.*, COUNT(b.id) AS n
-       FROM users u LEFT JOIN bookings b ON b.customer_id = u.id
-       ${whereSql}
-       GROUP BY u.id ORDER BY u.full_name LIMIT 200`,
-      params
-    );
-    res.render("manage/customers", { title: "Customers", customers: list, q });
+    const [rawList, totalRow, inHouseRow, upcomingRow, verifiedRow] = await Promise.all([
+      query(
+        `SELECT u.*, c.id_type, c.id_last4, c.address, c.city, c.state, c.pin_code,
+                COUNT(b.id) AS n
+         FROM users u
+         LEFT JOIN customers c ON c.user_id = u.id
+         LEFT JOIN bookings b ON b.customer_id = u.id
+         ${whereSql}
+         GROUP BY u.id, c.id_type, c.id_last4, c.address, c.city, c.state, c.pin_code
+         ORDER BY u.full_name LIMIT 200`,
+        params
+      ),
+      queryOne("SELECT COUNT(*) AS cnt FROM users WHERE role = 'CUSTOMER'"),
+      queryOne("SELECT COUNT(DISTINCT customer_id) AS cnt FROM bookings WHERE status = 'CHECKED_IN'"),
+      queryOne(
+        "SELECT COUNT(DISTINCT customer_id) AS cnt FROM bookings WHERE status IN ('PENDING', 'CONFIRMED') AND check_in >= ?",
+        [today]
+      ),
+      queryOne(
+        "SELECT COUNT(*) AS cnt FROM users u JOIN customers c ON c.user_id = u.id WHERE u.role = 'CUSTOMER' AND c.id_type <> '' AND c.id_last4 <> ''"
+      ),
+    ]);
+
+    const userIds = rawList.map((u) => u.id);
+    const bookingsByCustomer = new Map();
+    if (userIds.length) {
+      const placeholders = userIds.map(() => "?").join(",");
+      const bookingRows = await query(
+        `SELECT b.id, b.customer_id, b.reference, b.check_in, b.check_out, b.guests, b.total, b.status, b.created_at,
+                r.number AS room_number, rt.name AS room_type
+         FROM bookings b
+         JOIN rooms r ON b.room_id = r.id
+         JOIN room_types rt ON r.room_type_id = rt.id
+         WHERE b.customer_id IN (${placeholders})
+         ORDER BY b.created_at DESC`,
+        userIds
+      );
+      for (const b of bookingRows) {
+        if (!bookingsByCustomer.has(b.customer_id)) {
+          bookingsByCustomer.set(b.customer_id, []);
+        }
+        bookingsByCustomer.get(b.customer_id).push(b);
+      }
+    }
+
+    const list = rawList.map((u) => {
+      const allBookings = bookingsByCustomer.get(u.id) || [];
+      const activeBooking = allBookings.find((b) => b.status === "CHECKED_IN") || null;
+      const upcomingBooking = allBookings.find(
+        (b) => (b.status === "PENDING" || b.status === "CONFIRMED") && toIsoDate(b.check_in) >= today
+      );
+      const current_stay = activeBooking
+        ? {
+            room_number: activeBooking.room_number,
+            room_type: activeBooking.room_type,
+            check_in: toIsoDate(activeBooking.check_in),
+            check_out: toIsoDate(activeBooking.check_out),
+            status: activeBooking.status,
+          }
+        : null;
+      const recent_bookings = allBookings.slice(0, 10).map((b) => ({
+        id: b.id,
+        reference: b.reference,
+        room_number: b.room_number,
+        room_type: b.room_type,
+        check_in: toIsoDate(b.check_in),
+        check_out: toIsoDate(b.check_out),
+        guests: Number(b.guests || 1),
+        total: Number(b.total || 0),
+        status: b.status,
+        created_at: toIsoDate(b.created_at),
+      }));
+      const guest_status = current_stay
+        ? "IN_HOUSE"
+        : upcomingBooking
+          ? "UPCOMING"
+          : allBookings.length
+            ? "CHECKED_OUT"
+            : "REGISTERED";
+
+      return {
+        ...u,
+        id_type: u.id_type || "",
+        id_last4: u.id_last4 || "",
+        address: u.address || "",
+        city: u.city || "",
+        state: u.state || "",
+        pin_code: u.pin_code || "",
+        total_stays: Number(u.n || 0),
+        verified: Boolean(u.id_type && u.id_last4),
+        guest_status,
+        current_stay,
+        recent_bookings,
+      };
+    });
+
+    const kpis = {
+      totalGuests: Number(totalRow?.cnt || 0),
+      inHouseGuests: Number(inHouseRow?.cnt || 0),
+      upcomingArrivals: Number(upcomingRow?.cnt || 0),
+      verifiedGuests: Number(verifiedRow?.cnt || 0),
+    };
+
+    res.render("manage/customers", {
+      title: "Guests Management",
+      customers: list,
+      kpis,
+      q,
+    });
   } catch (err) {
     next(err);
   }
@@ -640,10 +1114,19 @@ async function customerDetail(req, res, next) {
 
 async function staffList(req, res, next) {
   try {
+    const { can, assertCan } = require("../services/authorizationService");
+    assertCan(req.user, "staff.view", { department: req.user.staffProfile?.department });
+    const hotelScope = req.user.role === "ADMIN" || (req.user.grants || []).some(g => g.code === "staff.view" && g.scope === "hotel");
     const rows = await query(
-      `SELECT s.*, u.full_name, u.email, u.is_active
-       FROM staff s JOIN users u ON s.user_id = u.id
-       ORDER BY u.full_name`
+      `SELECT s.*, u.full_name, u.email, u.mobile, u.is_active, ed.employee_code, ed.employment_status,
+         (SELECT full_name FROM users WHERE id = ed.reporting_to_id) AS manager_name,
+         (SELECT MAX(a.clock_in) FROM attendance a WHERE a.user_id=s.user_id) AS last_clock_in,
+         (SELECT MIN(sh.starts_at) FROM shifts sh WHERE sh.user_id=s.user_id AND sh.ends_at >= CURRENT_TIMESTAMP) AS next_shift,
+         (SELECT COUNT(*) FROM attendance a WHERE a.user_id = s.user_id AND a.work_date = ? AND a.clock_out IS NULL) AS on_duty,
+         (SELECT COUNT(*) FROM leave_requests l WHERE l.user_id = s.user_id AND l.status = 'APPROVED' AND l.starts_on <= ? AND l.ends_on >= ?) AS on_leave,
+         (SELECT MIN(ro.name) FROM user_roles ur JOIN roles ro ON ur.role_id = ro.id WHERE ur.user_id = s.user_id) AS assigned_role
+       FROM staff s JOIN users u ON s.user_id = u.id LEFT JOIN employee_details ed ON ed.user_id = u.id
+       ${hotelScope ? "" : "WHERE s.department = ?"} ORDER BY u.full_name`, [rules.todayIso(), rules.todayIso(), rules.todayIso(), ...(hotelScope ? [] : [req.user.staffProfile.department])]
     );
     const staff = rows.map((s) => {
       let perms = s.permissions;
@@ -656,7 +1139,7 @@ async function staffList(req, res, next) {
       }
       return { ...s, permissions: Array.isArray(perms) ? perms : [] };
     });
-    res.render("manage/staff", { title: "Staff", staff });
+    res.render("manage/staff", { title: "Employees & HR", staff });
   } catch (err) {
     next(err);
   }
@@ -895,7 +1378,7 @@ async function settingsView(req, res, next) {
       { name: "gstin", label: "GSTIN", type: "text", maxLength: 15 },
       { name: "latitude", label: "Latitude", type: "number", step: "0.000001", required: true },
       { name: "longitude", label: "Longitude", type: "number", step: "0.000001", required: true },
-      { name: "upi_id", label: "UPI ID", type: "text", maxLength: 60 },
+      { name: "upi_id", label: "Legacy payment setting", type: "hidden", maxLength: 60 },
       { name: "gst_threshold", label: "GST threshold", type: "number", step: "0.01", min: 0, required: true },
       { name: "gst_low", label: "GST low (%)", type: "number", step: "0.01", min: 0, required: true },
       { name: "gst_high", label: "GST high (%)", type: "number", step: "0.01", min: 0, required: true },
@@ -909,10 +1392,26 @@ async function settingsView(req, res, next) {
     ];
 
     if (req.method === "POST") {
-      values = { ...req.body };
+      values = { ...site, ...req.body, upi_id: site.upi_id || '' };
       if (!String(values.hotel_name || "").trim()) errors.hotel_name = ["Required."];
       if (Number(values.login_max_attempts) < 3) errors.login_max_attempts = ["Minimum is 3."];
       if (Number(values.lockout_minutes) < 1) errors.lockout_minutes = ["Minimum is 1."];
+      for (const spec of specs) {
+        const value = String(values[spec.name] ?? '').trim();
+        if (spec.required && !value) errors[spec.name] = ['This field is required.'];
+        if (spec.maxLength && value.length > spec.maxLength) errors[spec.name] = [`Use at most ${spec.maxLength} characters.`];
+        if (spec.type === 'number' && (!Number.isFinite(Number(value)) || (spec.min !== undefined && Number(value) < spec.min))) errors[spec.name] = ['Enter a valid number within the allowed range.'];
+      }
+      if (!isEmail(String(values.email || '').trim())) errors.email = ['Enter a valid email address.'];
+      if (!/^\d{6}$/.test(String(values.pin_code || '').trim())) errors.pin_code = ['Enter a six-digit pin code.'];
+      if (Math.abs(Number(values.latitude)) > 90) errors.latitude = ['Latitude must be between -90 and 90.'];
+      if (Math.abs(Number(values.longitude)) > 180) errors.longitude = ['Longitude must be between -180 and 180.'];
+      for (const name of ['gst_low','gst_high','service_gst','weekend_surcharge','cancel_fee_percent']) {
+        if (Number(values[name]) > 100) errors[name] = ['Use a percentage between 0 and 100.'];
+      }
+      for (const name of ['free_cancel_hours','modify_hours','login_max_attempts','lockout_minutes']) {
+        if (!Number.isInteger(Number(values[name])) || Number(values[name]) > 32767) errors[name] = ['Enter a whole number up to 32767.'];
+      }
 
       if (Object.keys(errors).length === 0) {
         await query(
@@ -930,12 +1429,14 @@ async function settingsView(req, res, next) {
       }
     }
 
-    return res.render("shared/form", {
-      title: "Hotel, tax, pricing and security settings",
+    return res.render("manage/settings", {
+      title: "Settings",
       button: "Save settings",
       fields: normalizeFields(specs, values, errors),
       nonFieldErrors: [],
       passwordLink: true,
+      policyPages: await query("SELECT slug, title, body FROM content_pages WHERE slug IN ('check-in','booking','cancellation')"),
+      mailConfigured: Boolean(require('../config/env').email?.host || process.env.EMAIL_HOST),
     });
   } catch (err) {
     return next(err);
@@ -961,6 +1462,7 @@ async function activity(req, res, next) {
 
 async function reportView(req, res, next) {
   try {
+    require("../services/authorizationService").assertCan(req.user, "reports.view", { department: "ACCOUNTS" });
     const today = rules.todayIso();
     const kind = String(req.query.kind || "daily");
     if (!reportService.TITLES[kind]) return res.status(404).render("errors/404");
@@ -981,14 +1483,21 @@ async function reportView(req, res, next) {
     let start = parseDate(req.query.start, `${today.slice(0, 7)}-01`);
     let end = parseDate(req.query.end, today);
     if (start > end) [start, end] = [end, start];
+    if (kind === 'occupancy' && end > rules.addDaysIso(start,366)) end=rules.addDaysIso(start,366);
 
     const { title, columns, rows } = await reportService.build(kind, start, end);
     const fmt = req.query.format;
 
-    if (fmt === "pdf" || fmt === "xlsx") {
+    if (fmt === "pdf" || fmt === "xlsx" || fmt === "csv") {
+      require("../services/authorizationService").assertCan(req.user, "reports.export", { department: "ACCOUNTS" });
       await audit(req, `Exported ${kind} report as ${fmt}`);
+      if (fmt === "csv") {
+        const cell = (value) => '"' + String(rules.safeCell(value ?? "")).replace(/"/g, '""') + '"';
+        const csv = [columns, ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
+        return res.type("text/csv").attachment(`${kind}_${start}_${end}.csv`).send("\uFEFF" + csv);
+      }
       if (fmt === "pdf") {
-        const buffer = await pdfService.reportPdf(`${title} (${start} to ${end})`, columns, rows.slice(0, 2000));
+        const buffer = await pdfService.reportPdf(`${title} (${start} to ${end})`, columns, rows);
         res.setHeader("Content-Type", "application/pdf");
         res.setHeader("Content-Disposition", `attachment; filename="${kind}_${start}_${end}.pdf"`);
         return res.send(buffer);

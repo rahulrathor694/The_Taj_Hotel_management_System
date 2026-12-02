@@ -16,6 +16,7 @@ async function verifyPassword(plain, hashed) {
 function validatePasswordStrength(password, { email = "", fullName = "" } = {}) {
   const pwd = String(password || "");
   const errors = [];
+  if (Buffer.byteLength(pwd, "utf8") > 72) errors.push("Password must be at most 72 UTF-8 bytes.");
   if (pwd.length < 8) {
     errors.push("Password must be at least 8 characters long.");
   }
@@ -54,7 +55,7 @@ function verifyActionToken(token, purpose) {
   if (!token || !String(token).includes(".")) return null;
   const [payload, sig] = String(token).split(".", 2);
   const expected = crypto.createHmac("sha256", env.secretKey).update(payload).digest("base64url");
-  if (sig.length !== expected.length) return null;
+  if (Buffer.byteLength(sig) !== Buffer.byteLength(expected)) return null;
   if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));

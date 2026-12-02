@@ -1,0 +1,192 @@
+<%- include('../layouts/top') %>
+<%
+  const stays = Array.isArray(activeStays) ? activeStays : [];
+  const requestList = Array.isArray(requests) ? requests : [];
+  const hasActiveStay = stays.length > 0;
+
+  function statusPill(status) {
+    const s = String(status || 'OPEN').toUpperCase();
+    if (s === 'DONE' || s === 'INSPECTED' || s === 'COMPLETED' || s === 'DELIVERED') {
+      return { label: 'Completed', cls: 'text-bg-success' };
+    }
+    if (s === 'IN_PROGRESS') {
+      return { label: 'In Progress', cls: 'text-bg-primary' };
+    }
+    return { label: 'Open', cls: 'text-bg-warning' };
+  }
+
+  function serviceIcon(title) {
+    const t = String(title || '').toLowerCase();
+    if (t.includes('towel')) {
+      return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h11a3 3 0 0 1 3 3v11H6a2 2 0 0 1-2-2V6Z"/><path d="M8 4v14"/><path d="M12 18v2"/><path d="M16 18v2"/></svg>';
+    }
+    if (t.includes('toilet')) {
+      return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>';
+    }
+    return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M16 3H8l-2 4h12l-2-4Z"/><path d="M9 12h6"/></svg>';
+  }
+%>
+
+<style>
+  .hk-service-option {
+    cursor: pointer;
+    border: 1px solid #e6decb;
+    border-radius: 10px;
+    background: #ffffff;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .hk-service-option:hover {
+    border-color: #1e3028;
+    background: #fcfaf4;
+  }
+  .hk-service-input:checked + .hk-service-option {
+    border-color: #1e3028;
+    background: #f3f7f4;
+    box-shadow: 0 0 0 1px #1e3028;
+  }
+  .hk-service-input:disabled + .hk-service-option {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+</style>
+
+<section class="surface position-relative overflow-hidden mb-4 p-0" style="border-radius:10px;background:linear-gradient(135deg,#fcfaf4 0%,#f5efe2 100%);border:1px solid #e6decb;">
+  <div class="row g-0 align-items-center">
+    <div class="col-md-7 p-4 p-lg-5 position-relative" style="z-index:2;">
+      <h1 class="h2 mb-2" style="font-family:'Cormorant Garamond',Georgia,serif;font-weight:700;color:#162b21;">Housekeeping</h1>
+      <p class="text-muted mb-0" style="max-width:480px;">Request in-room cleaning and essential amenities for a more comfortable stay.</p>
+    </div>
+    <div class="col-md-5 d-none d-md-block position-relative align-self-stretch" style="min-height:150px;">
+      <img src="/img/guest-lake-banner.jpg" alt="THE TAJ Lakefront" class="w-100 h-100 object-fit-cover" style="position:absolute;inset:0;opacity:0.88;">
+      <div style="position:absolute;inset:0;background:linear-gradient(90deg,#f6f0e3 0%,rgba(246,240,227,0.55) 38%,rgba(246,240,227,0) 100%);"></div>
+    </div>
+  </div>
+</section>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <section class="surface dashboard-section h-100">
+      <div class="section-heading mb-3">
+        <div>
+          <h2 class="h5 mb-0">Submit a Housekeeping Request</h2>
+          <p class="text-muted small mb-0">Select the services you need and our team will attend shortly.</p>
+        </div>
+      </div>
+
+      <% if (!hasActiveStay) { %>
+        <div class="alert alert-info d-flex align-items-start gap-2 mb-4" role="status">
+          <svg class="flex-shrink-0 mt-1" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <div class="small">
+            <strong>Active stay required:</strong> Housekeeping requests can only be submitted while you are checked in to a room.
+          </div>
+        </div>
+      <% } %>
+
+      <form method="post" action="/account/housekeeping/">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold small text-dark mb-2">Select Service(s)</label>
+          <div class="row g-2">
+            <div class="col-sm-4">
+              <input class="visually-hidden hk-service-input" type="checkbox" name="service_items" value="Room Cleaning" id="hk-room-cleaning" <%= !hasActiveStay ? 'disabled' : '' %>>
+              <label class="hk-service-option d-flex flex-column align-items-start p-3 h-100 w-100" for="hk-room-cleaning">
+                <span class="text-success mb-2"><%- serviceIcon('Room Cleaning') %></span>
+                <span class="fw-semibold small text-dark">Room Cleaning</span>
+                <span class="text-muted" style="font-size:12px;">Full room tidy &amp; refresh</span>
+              </label>
+            </div>
+            <div class="col-sm-4">
+              <input class="visually-hidden hk-service-input" type="checkbox" name="service_items" value="Fresh Towels" id="hk-fresh-towels" <%= !hasActiveStay ? 'disabled' : '' %>>
+              <label class="hk-service-option d-flex flex-column align-items-start p-3 h-100 w-100" for="hk-fresh-towels">
+                <span class="text-success mb-2"><%- serviceIcon('Fresh Towels') %></span>
+                <span class="fw-semibold small text-dark">Fresh Towels</span>
+                <span class="text-muted" style="font-size:12px;">Bath &amp; hand linens</span>
+              </label>
+            </div>
+            <div class="col-sm-4">
+              <input class="visually-hidden hk-service-input" type="checkbox" name="service_items" value="Toiletries" id="hk-toiletries" <%= !hasActiveStay ? 'disabled' : '' %>>
+              <label class="hk-service-option d-flex flex-column align-items-start p-3 h-100 w-100" for="hk-toiletries">
+                <span class="text-success mb-2"><%- serviceIcon('Toiletries') %></span>
+                <span class="fw-semibold small text-dark">Toiletries</span>
+                <span class="text-muted" style="font-size:12px;">Bath &amp; care essentials</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold small text-dark" for="hk-booking-id">Room Number</label>
+          <select id="hk-booking-id" name="booking_id" class="form-select" <%= !hasActiveStay ? 'disabled' : 'required' %>>
+            <% if (hasActiveStay) { %>
+              <% for (const stay of stays) { %>
+                <option value="<%= stay.id %>">
+                  Room <%= stay.room_number %><% if (stay.room_type_name) { %> &mdash; <%= stay.room_type_name %><% } %><% if (stay.reference) { %> (<%= stay.reference %>)<% } %>
+                </option>
+              <% } %>
+            <% } else { %>
+              <option value="">No checked-in room available</option>
+            <% } %>
+          </select>
+        </div>
+
+        <div class="mb-4">
+          <label class="form-label fw-semibold small text-dark" for="hk-note">Additional Note (Optional)</label>
+          <textarea id="hk-note" name="note" rows="3" class="form-control" placeholder="Preferred time, extra pillows, or special instructions..." <%= !hasActiveStay ? 'disabled' : '' %>></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100" <%= !hasActiveStay ? 'disabled' : '' %>>Submit Request</button>
+      </form>
+    </section>
+  </div>
+
+  <div class="col-lg-6">
+    <section class="surface dashboard-section h-100">
+      <div class="section-heading mb-3">
+        <div>
+          <h2 class="h5 mb-0">My Requests</h2>
+          <p class="text-muted small mb-0">Track the status of your housekeeping requests</p>
+        </div>
+      </div>
+
+      <% if (requestList.length) { %>
+        <div class="d-flex flex-column gap-3">
+          <% for (const reqItem of requestList) {
+            const title = reqItem.title || reqItem.service_name || reqItem.service_items || reqItem.description || 'Housekeeping Request';
+            const pill = statusPill(reqItem.status);
+          %>
+            <div class="d-flex align-items-start justify-content-between gap-3 p-3 rounded-3 border" style="border-color:#e6decb;background:#fcfaf4;">
+              <div class="d-flex align-items-start gap-3 min-w-0">
+                <div class="rounded-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width:38px;height:38px;background:#eef3ef;color:#1e3028;">
+                  <%- serviceIcon(title) %>
+                </div>
+                <div class="min-w-0">
+                  <div class="fw-semibold text-dark"><%= title %></div>
+                  <div class="text-muted small mt-1">
+                    <% if (reqItem.room_number) { %>Room <%= reqItem.room_number %><% } else if (reqItem.booking_reference) { %><%= reqItem.booking_reference %><% } %>
+                    <% if ((reqItem.room_number || reqItem.booking_reference) && reqItem.created_at) { %> &middot; <% } %>
+                    <% if (reqItem.created_at) { %><%= formatDateTime(reqItem.created_at) %><% } %>
+                  </div>
+                  <% if (reqItem.note) { %>
+                    <div class="text-muted small mt-1"><%= reqItem.note %></div>
+                  <% } %>
+                </div>
+              </div>
+              <span class="badge <%= pill.cls %> flex-shrink-0"><%= pill.label %></span>
+            </div>
+          <% } %>
+        </div>
+      <% } else { %>
+        <div class="text-center py-5 px-3 rounded-3 border" style="border-style:dashed !important;border-color:#e6decb;">
+          <div class="text-muted mb-2">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M16 3H8l-2 4h12l-2-4Z"/><path d="M9 12h6"/></svg>
+          </div>
+          <p class="fw-semibold text-dark mb-1">No housekeeping requests yet</p>
+          <p class="text-muted small mb-0">Submitted cleaning and amenity requests will appear here.</p>
+        </div>
+      <% } %>
+    </section>
+  </div>
+</div>
+
+<%- include('../layouts/bottom') %>

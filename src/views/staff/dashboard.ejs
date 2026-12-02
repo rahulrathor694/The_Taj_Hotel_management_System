@@ -1,127 +1,458 @@
-<%- include('../layouts/top', { heading: 'Staff Dashboard' }) %>
-<div class="portal-hero-header">
+<%- include('../layouts/top', { heading: 'My workday' }) %>
+<%
+  const hasFrontOffice = can.view_bookings || can.checkin_checkout || can.manage_payments || can.update_room_status;
+  const hasBookingsPerm = can.view_bookings || can.checkin_checkout;
+  const canViewMoney = can["payments.view"] || can["reports.view"] || can.manage_payments;
+
+  const occPct = kpis.occupancyPct != null
+    ? kpis.occupancyPct
+    : (kpis.totalRooms ? Math.round((kpis.occupiedRooms * 100) / kpis.totalRooms) : 0);
+  const arrivalsList = Array.isArray(arrivals) ? arrivals : [];
+  const departuresList = Array.isArray(departures) ? departures : [];
+  const expDepartures = kpis.expectedDepartures != null ? kpis.expectedDepartures : departuresList.length;
+
+  const staffMoney = typeof moneyStats !== 'undefined' && Array.isArray(moneyStats) ? moneyStats : [];
+  const revToday = kpis.revenueToday != null ? kpis.revenueToday : (staffMoney[0] ? Number(staffMoney[0][1] || 0) : 0);
+  const revMonth = kpis.revenueMonth != null ? kpis.revenueMonth : (staffMoney[1] ? Number(staffMoney[1][1] || 0) : 0);
+
+  const summaryRows = typeof taskSummary !== 'undefined' && Array.isArray(taskSummary) ? taskSummary : null;
+  const summarizeTasks = (kindName) => {
+    if (summaryRows) {
+      let open = 0, inProgress = 0, done = 0;
+      for (const r of summaryRows) {
+        if (r.kind !== kindName) continue;
+        const cnt = Number(r.cnt || 0);
+        if (r.status === 'DONE' || r.status === 'INSPECTED') done += cnt;
+        else if (r.status === 'IN_PROGRESS') inProgress += cnt;
+        else open += cnt;
+      }
+      return { open, inProgress, done };
+    }
+    const own = (tasks || []).filter((t) => t.kind === kindName);
+    let open = 0, inProgress = 0, done = 0;
+    for (const t of own) {
+      if (t.status === 'DONE' || t.status === 'INSPECTED') done += 1;
+      else if (t.status === 'IN_PROGRESS') inProgress += 1;
+      else open += 1;
+    }
+    if (kindName === 'HOUSEKEEPING' && open === 0 && kpis.cleaningRooms) {
+      open = Number(kpis.cleaningRooms || 0);
+    }
+    return { open, inProgress, done };
+  };
+  const hk = summarizeTasks('HOUSEKEEPING');
+  const mt = summarizeTasks('MAINTENANCE');
+
+  const safeTodayIso = typeof todayIso !== 'undefined' && todayIso ? todayIso : new Date().toISOString().slice(0, 10);
+  const [calYear, calMonth, calDay] = String(safeTodayIso).split('-').map(Number);
+  const calFirstWeekday = calYear && calMonth ? new Date(Date.UTC(calYear, calMonth - 1, 1)).getUTCDay() : 0;
+  const calDaysInMonth = calYear && calMonth ? new Date(Date.UTC(calYear, calMonth, 0)).getUTCDate() : 30;
+  const calMonthLabel = calYear && calMonth
+    ? new Date(Date.UTC(calYear, calMonth - 1, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : todayDisplay;
+
+  const revRoom = typeof revenueBreakdown !== 'undefined' && revenueBreakdown && revenueBreakdown.room != null
+    ? Number(revenueBreakdown.room)
+    : (typeof revenueOverview !== 'undefined' && revenueOverview && revenueOverview.roomRevenue != null ? Number(revenueOverview.roomRevenue) : revMonth);
+  const revRestaurant = typeof revenueBreakdown !== 'undefined' && revenueBreakdown && revenueBreakdown.restaurant != null
+    ? Number(revenueBreakdown.restaurant)
+    : (typeof revenueOverview !== 'undefined' && revenueOverview && revenueOverview.restaurantRevenue != null ? Number(revenueOverview.restaurantRevenue) : 0);
+  const revEvents = typeof revenueBreakdown !== 'undefined' && revenueBreakdown && revenueBreakdown.events != null
+    ? Number(revenueBreakdown.events)
+    : (typeof revenueOverview !== 'undefined' && revenueOverview && revenueOverview.banquetRevenue != null ? Number(revenueOverview.banquetRevenue) : 0);
+  const revOther = typeof revenueBreakdown !== 'undefined' && revenueBreakdown && revenueBreakdown.other != null
+    ? Number(revenueBreakdown.other)
+    : (typeof revenueOverview !== 'undefined' && revenueOverview && revenueOverview.otherServices != null ? Number(revenueOverview.otherServices) : 0);
+  const revTotal = (typeof revenueOverview !== 'undefined' && revenueOverview && revenueOverview.totalRevenue != null)
+    ? Number(revenueOverview.totalRevenue)
+    : (revRoom + revRestaurant + revEvents + revOther);
+
+  const calEventsFallback = {};
+  if (safeTodayIso) {
+    calEventsFallback[safeTodayIso] = {
+      arrivals: arrivalsList.length,
+      departures: departuresList.length,
+      stayOvers: Number(kpis.occupiedRooms || 0),
+    };
+  }
+  const calEventsPayload = (typeof calendarEvents !== 'undefined' && calendarEvents) ? calendarEvents : calEventsFallback;
+  const calTodaySummary = calEventsPayload[safeTodayIso] || {
+    arrivals: arrivalsList.length,
+    departures: departuresList.length,
+    stayOvers: Number(kpis.occupiedRooms || 0),
+  };
+
+  const revRangesFallback = {
+    month: { room: revRoom, restaurant: revRestaurant, events: revEvents, other: revOther, total: revTotal },
+    today: { room: revToday, restaurant: 0, events: 0, other: 0, total: revToday },
+    year: { room: revRoom, restaurant: revRestaurant, events: revEvents, other: revOther, total: revTotal },
+  };
+  const revRangesPayload = (typeof revenueRanges !== 'undefined' && revenueRanges) ? revenueRanges : revRangesFallback;
+
+  const roomStatusIcon = (status) => {
+    const s = String(status || 'AVAILABLE').toUpperCase();
+    if (s === 'AVAILABLE') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>';
+    if (s === 'OCCUPIED') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>';
+    if (s === 'RESERVED') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+    if (s === 'CLEANING') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>';
+    if (s === 'MAINTENANCE') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+    return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
+  };
+%>
+
+<header class="mgr-header">
   <div>
-    <h1>Staff Dashboard</h1>
-    <p>Overview of today's hotel operations &ndash; <%= todayDisplay %><% if (profile) { %> &middot; <%= displayLabel(profile.department) %><% } %></p>
+    <h1 class="mgr-greeting">Good morning, <%= user.full_name.split(' ')[0] %></h1>
+    <p class="mgr-subtitle">Here's what's happening at the hotel today.<% if (profile && profile.department) { %> &middot; <%= displayLabel(profile.department) %><% } %></p>
   </div>
-  <div class="portal-hero-actions">
-    <% if (can.view_bookings || can.checkin_checkout || can.manage_payments) { %>
-      <a class="btn btn-gold-luxury" href="/staff/bookings/">+ NEW RESERVATION</a>
-      <a class="btn btn-navy-luxury" href="/staff/bookings/">QUICK CHECK-IN/OUT</a>
-    <% } %>
-    <% if (can.update_room_status || can.housekeeping || can.maintenance) { %>
-      <a class="btn btn-outline-dark" href="/staff/rooms/">Room Operations</a>
-    <% } %>
-  </div>
-</div>
+  <span class="mgr-date-pill">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    <%= todayDisplay %>
+  </span>
+</header>
 
-<section class="kpi-grid">
-  <article class="kpi-card">
-    <div>
-      <div class="kpi-label">Active Bookings</div>
-      <div class="kpi-value"><%= kpis.activeBookings %><span class="kpi-trend-up">&#9650; Live</span></div>
-      <div class="kpi-sub">Pending, confirmed &amp; in-house</div>
+<% if (hasFrontOffice) { %>
+<section class="mgr-kpi-grid" aria-label="Key metrics">
+  <article class="mgr-kpi-card">
+    <span class="mgr-kpi-icon mgr-kpi-icon--green" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v11m0-4h18m0 4v-8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2"/><circle cx="7.5" cy="10.5" r="1.5"/></svg>
+    </span>
+    <div class="mgr-kpi-body">
+      <div class="mgr-kpi-label">Occupancy</div>
+      <div class="mgr-kpi-value"><%= occPct %>%</div>
+      <div class="mgr-kpi-sub"><%= kpis.occupiedRooms %> of <%= kpis.totalRooms %> rooms</div>
     </div>
-    <svg width="84" height="38" viewBox="0 0 84 38" aria-hidden="true">
-      <path d="M2 32 C16 26, 22 29, 34 20 C46 11, 56 17, 68 8 L82 4" fill="none" stroke="#c9a14a" stroke-width="2.5" stroke-linecap="round"/>
-      <path d="M2 32 C16 26, 22 29, 34 20 C46 11, 56 17, 68 8 L82 4 L82 38 L2 38 Z" fill="rgba(201,161,74,0.16)"/>
-    </svg>
   </article>
 
-  <article class="kpi-card">
-    <div>
-      <div class="kpi-label">Available Rooms</div>
-      <div class="kpi-value"><%= kpis.availableRooms %></div>
-      <div class="kpi-sub">Vacancy (of <%= kpis.totalRooms %>)</div>
+  <article class="mgr-kpi-card">
+    <span class="mgr-kpi-icon mgr-kpi-icon--green" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    </span>
+    <div class="mgr-kpi-body">
+      <div class="mgr-kpi-label">Today's Arrivals</div>
+      <div class="mgr-kpi-value"><%= kpis.expectedArrivals %></div>
+      <div class="mgr-kpi-sub">Confirmed: <%= kpis.expectedArrivals %></div>
     </div>
-    <% const pctAvail = kpis.totalRooms ? Math.round((kpis.availableRooms / kpis.totalRooms) * 100) : 0; %>
-    <% const dash = Math.round((pctAvail / 100) * 138); %>
-    <svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true">
-      <circle cx="29" cy="29" r="22" fill="none" stroke="#ebe6d8" stroke-width="6"/>
-      <circle cx="29" cy="29" r="22" fill="none" stroke="#c9a14a" stroke-width="6" stroke-dasharray="<%= dash %> 138" stroke-linecap="round" transform="rotate(-90 29 29)"/>
-      <text x="29" y="33" text-anchor="middle" font-size="11" font-weight="700" fill="#0f1d32"><%= pctAvail %>%</text>
-    </svg>
   </article>
 
-  <article class="kpi-card">
-    <div style="width:100%">
-      <div class="d-flex justify-content-between align-items-center">
-        <div class="kpi-label">Expected Arrivals</div>
-        <span aria-hidden="true">👤</span>
+  <article class="mgr-kpi-card">
+    <span class="mgr-kpi-icon mgr-kpi-icon--green" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+    </span>
+    <div class="mgr-kpi-body">
+      <div class="mgr-kpi-label">Today's Departures</div>
+      <div class="mgr-kpi-value"><%= expDepartures %></div>
+      <div class="mgr-kpi-sub">Confirmed: <%= expDepartures %></div>
+    </div>
+  </article>
+
+  <% if (canViewMoney) { %>
+    <article class="mgr-kpi-card">
+      <span class="mgr-kpi-icon mgr-kpi-icon--gold" aria-hidden="true">&#8377;</span>
+      <div class="mgr-kpi-body">
+        <div class="mgr-kpi-label">Revenue (Today)</div>
+        <div class="mgr-kpi-value"><%= inr(revToday) %></div>
+        <div class="mgr-kpi-sub">This month: <%= inr(revMonth) %></div>
       </div>
-      <div class="d-flex align-items-baseline justify-content-between gap-2">
-        <div class="kpi-value"><%= kpis.expectedArrivals %></div>
-        <div class="kpi-sub">Guest check-in <%= kpis.checkedInArrivals %>/<%= kpis.expectedArrivals %></div>
+    </article>
+  <% } else { %>
+    <article class="mgr-kpi-card">
+      <span class="mgr-kpi-icon mgr-kpi-icon--gold" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+      </span>
+      <div class="mgr-kpi-body">
+        <div class="mgr-kpi-label">Open Work Orders</div>
+        <div class="mgr-kpi-value"><%= kpis.housekeepingQueue %></div>
+        <div class="mgr-kpi-sub"><a class="mgr-card-link" href="/staff/tasks/">View queue</a></div>
       </div>
-      <% const arrPct = kpis.expectedArrivals ? Math.round((kpis.checkedInArrivals / kpis.expectedArrivals) * 100) : 0; %>
-      <div class="kpi-progress"><div class="kpi-progress-fill" style="width:<%= arrPct %>%"></div></div>
-    </div>
-  </article>
-
-  <article class="kpi-card">
-    <div>
-      <div class="kpi-label">Housekeeping Queue</div>
-      <div class="kpi-value"><%= kpis.housekeepingQueue %> <span class="badge rounded-pill text-bg-danger" style="font-size:.7rem">!</span></div>
-      <div class="kpi-sub">Urgent / Pending tasks</div>
-    </div>
-    <a class="btn btn-sm btn-outline-dark" href="/staff/tasks/">Open</a>
-  </article>
+    </article>
+  <% } %>
 </section>
 
-<% if (recentReservations && recentReservations.length) { %>
-<section class="mb-4">
-  <div class="res-toolbar">
-    <div class="d-flex align-items-center gap-3 flex-wrap">
-      <h2 class="h4 mb-0">Recent Reservations</h2>
-      <div class="res-tabs">
-        <button type="button" class="res-tab is-active" data-res-filter="all">All</button>
-        <button type="button" class="res-tab" data-res-filter="checkins">Check-Ins</button>
-        <button type="button" class="res-tab" data-res-filter="checkouts">Check-Outs</button>
+<section class="mgr-band-upper">
+  <div class="mgr-card">
+    <div class="mgr-card-head">
+      <h2 class="mgr-card-title">Room Status</h2>
+      <a class="mgr-card-link" href="/staff/rooms/"><%= kpis.totalRooms %> Rooms</a>
+    </div>
+    <% if (typeof roomsGrid !== 'undefined' && Array.isArray(roomsGrid) && roomsGrid.length) { %>
+      <div class="mgr-room-grid">
+        <% for (const r of roomsGrid) { const st = String(r.status || 'AVAILABLE').toLowerCase(); %>
+          <a class="mgr-room-tile mgr-room-tile--<%= st %> is-<%= st %>" href="/staff/rooms/?room=<%= r.id %>" title="<%= r.room_type_name || '' %>">
+            <div class="mgr-room-tile-top">
+              <span class="mgr-room-num"><%= r.number %></span>
+              <span class="mgr-room-icon"><%- roomStatusIcon(r.status) %></span>
+            </div>
+            <span class="mgr-room-pill"><%= displayLabel(r.status) %></span>
+          </a>
+        <% } %>
+      </div>
+    <% } else { %>
+      <div class="mgr-room-grid">
+        <a class="mgr-room-tile mgr-room-tile--available is-available" href="/staff/rooms/">
+          <div class="mgr-room-tile-top">
+            <span class="mgr-room-num"><%= kpis.availableRooms %></span>
+            <span class="mgr-room-icon"><%- roomStatusIcon('AVAILABLE') %></span>
+          </div>
+          <span class="mgr-room-pill">Available</span>
+        </a>
+        <a class="mgr-room-tile mgr-room-tile--occupied is-occupied" href="/staff/rooms/">
+          <div class="mgr-room-tile-top">
+            <span class="mgr-room-num"><%= kpis.occupiedRooms %></span>
+            <span class="mgr-room-icon"><%- roomStatusIcon('OCCUPIED') %></span>
+          </div>
+          <span class="mgr-room-pill">Occupied</span>
+        </a>
+        <a class="mgr-room-tile mgr-room-tile--cleaning is-cleaning" href="/staff/rooms/">
+          <div class="mgr-room-tile-top">
+            <span class="mgr-room-num"><%= kpis.cleaningRooms || 0 %></span>
+            <span class="mgr-room-icon"><%- roomStatusIcon('CLEANING') %></span>
+          </div>
+          <span class="mgr-room-pill">Cleaning</span>
+        </a>
+        <a class="mgr-room-tile mgr-room-tile--reserved is-reserved" href="/staff/rooms/">
+          <div class="mgr-room-tile-top">
+            <span class="mgr-room-num"><%= kpis.reservedRooms || 0 %></span>
+            <span class="mgr-room-icon"><%- roomStatusIcon('RESERVED') %></span>
+          </div>
+          <span class="mgr-room-pill">Reserved</span>
+        </a>
+        <a class="mgr-room-tile mgr-room-tile--maintenance is-maintenance" href="/staff/rooms/">
+          <div class="mgr-room-tile-top">
+            <span class="mgr-room-num"><%= kpis.maintenanceRooms || 0 %></span>
+            <span class="mgr-room-icon"><%- roomStatusIcon('MAINTENANCE') %></span>
+          </div>
+          <span class="mgr-room-pill">Maintenance</span>
+        </a>
+        <a class="mgr-room-tile mgr-room-tile--unavailable is-unavailable" href="/staff/rooms/">
+          <div class="mgr-room-tile-top">
+            <span class="mgr-room-num"><%= kpis.totalRooms %></span>
+            <span class="mgr-room-icon"><%- roomStatusIcon('UNAVAILABLE') %></span>
+          </div>
+          <span class="mgr-room-pill">All Rooms</span>
+        </a>
+      </div>
+    <% } %>
+  </div>
+
+  <div class="mgr-card" data-mgr-calendar data-today-iso="<%= safeTodayIso %>" data-cal-base-href="/staff/bookings/">
+    <div class="mgr-card-head">
+      <h2 class="mgr-card-title">Reservation Calendar</h2>
+      <div class="mgr-cal-nav">
+        <button type="button" class="mgr-cal-nav-btn" data-cal-prev aria-label="Previous month">&lsaquo;</button>
+        <span class="mgr-cal-month-label" data-cal-label><%= calMonthLabel %></span>
+        <button type="button" class="mgr-cal-nav-btn" data-cal-next aria-label="Next month">&rsaquo;</button>
       </div>
     </div>
-    <div class="floor-legend">
-      <span class="text-muted">Floor</span>
-      <span class="legend-pill legend-occ">Occupied (<%= kpis.occupiedRooms %>)</span>
-      <span class="legend-pill legend-avail">Available (<%= kpis.availableRooms %>)</span>
-      <span class="legend-pill legend-clean">Cleaning (<%= kpis.cleaningRooms %>)</span>
+    <div class="mgr-cal-layout">
+      <div class="mgr-cal-grid" data-cal-grid>
+        <% for (const wd of ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) { %>
+          <div class="mgr-cal-head"><%= wd %></div>
+        <% } %>
+        <% for (let blank = 0; blank < calFirstWeekday; blank++) { %>
+          <div class="mgr-cal-day is-empty"></div>
+        <% } %>
+        <% for (let d = 1; d <= calDaysInMonth; d++) {
+          const dayIso = `${calYear}-${String(calMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const ev = calEventsPayload[dayIso];
+          const hasActivity = Boolean(ev && (ev.arrivals || ev.departures || ev.stayOvers));
+        %>
+          <button type="button" class="mgr-cal-day<%= d === calDay ? ' is-today is-selected' : '' %><%= hasActivity ? ' has-activity' : '' %>" data-cal-date="<%= dayIso %>">
+            <span><%= d %></span>
+          </button>
+        <% } %>
+      </div>
+      <div class="mgr-cal-side">
+        <div class="mgr-cal-selected-date" data-cal-selected-label>Today</div>
+        <ul class="mgr-cal-side-list">
+          <li><span>Arrivals</span><strong data-cal-arrivals><%= calTodaySummary.arrivals %></strong></li>
+          <li><span>Departures</span><strong data-cal-departures><%= calTodaySummary.departures %></strong></li>
+          <li><span>Stay Overs</span><strong data-cal-stayovers><%= calTodaySummary.stayOvers %></strong></li>
+        </ul>
+        <a class="mgr-cal-btn" data-cal-view-link href="/staff/bookings/?date=<%= safeTodayIso %>">View Reservations</a>
+      </div>
+    </div>
+    <script type="application/json" id="mgr-cal-data"><%- JSON.stringify(calEventsPayload) %></script>
+  </div>
+</section>
+
+<section class="mgr-band-mid">
+  <% if (arrivals !== null) { %>
+    <div class="mgr-card">
+      <div class="mgr-card-head">
+        <h2 class="mgr-card-title">Today's Arrivals (<%= arrivalsList.length %>)</h2>
+        <a class="mgr-card-link" href="/staff/bookings/">View All</a>
+      </div>
+      <% if (arrivalsList.length) { %>
+        <table class="mgr-mini-table">
+          <thead><tr><th>Guest</th><th>Room</th><th>Guests</th><th>Status</th></tr></thead>
+          <tbody>
+            <% for (const b of arrivalsList.slice(0, 3)) { %>
+              <tr data-row-href="/staff/bookings/<%= b.id %>/">
+                <td><a href="/staff/bookings/<%= b.id %>/"><%= b.customer_name %></a></td>
+                <td><%= b.room_number %></td>
+                <td><%= b.guests || 1 %></td>
+                <td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      <% } else { %>
+        <p class="text-muted small mb-0">No arrivals scheduled today.</p>
+      <% } %>
+    </div>
+
+    <div class="mgr-card">
+      <div class="mgr-card-head">
+        <h2 class="mgr-card-title">Today's Departures (<%= departuresList.length %>)</h2>
+        <a class="mgr-card-link" href="/staff/bookings/">View All</a>
+      </div>
+      <% if (departuresList.length) { %>
+        <table class="mgr-mini-table">
+          <thead><tr><th>Guest</th><th>Room</th><th>Guests</th><th>Status</th></tr></thead>
+          <tbody>
+            <% for (const b of departuresList.slice(0, 3)) { %>
+              <tr data-row-href="/staff/bookings/<%= b.id %>/">
+                <td><a href="/staff/bookings/<%= b.id %>/"><%= b.customer_name %></a></td>
+                <td><%= b.room_number %></td>
+                <td><%= b.guests || 1 %></td>
+                <td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      <% } else { %>
+        <p class="text-muted small mb-0">No departures scheduled today.</p>
+      <% } %>
+    </div>
+  <% } %>
+
+  <div class="mgr-card">
+    <div class="mgr-card-head">
+      <h2 class="mgr-card-title">Housekeeping</h2>
+      <a class="mgr-card-link" href="/staff/tasks/?kind=HOUSEKEEPING">View</a>
+    </div>
+    <div class="mgr-ops-list">
+      <a class="mgr-ops-row" href="/staff/tasks/?kind=HOUSEKEEPING"><span>Rooms to Clean</span><strong><%= hk.open %></strong></a>
+      <a class="mgr-ops-row" href="/staff/tasks/?kind=HOUSEKEEPING"><span>In Progress</span><strong><%= hk.inProgress %></strong></a>
+      <a class="mgr-ops-row" href="/staff/tasks/?kind=HOUSEKEEPING"><span>Completed</span><strong><%= hk.done %></strong></a>
     </div>
   </div>
-  <div class="table-responsive">
-    <table class="table">
-      <thead><tr><th>Ref Number</th><th>Guest</th><th>Room &amp; Type</th><th>Stay Dates</th><th>Total Amount</th><th>Status</th><th>Actions</th></tr></thead>
-      <tbody>
-        <% for (const b of recentReservations) { %>
-          <tr data-res-row data-res-status="<%= b.status %>">
-            <td><a href="/staff/bookings/<%= b.id %>/"><strong><%= b.reference %></strong></a></td>
-            <td><span class="avatar-circle"><%= initials(b.customer_name) %></span><%= b.customer_name %></td>
-            <td><%= b.room_type_name %> <%= b.room_number %></td>
-            <td><%= formatDate(b.check_in) %> &ndash; <%= formatDate(b.check_out) %></td>
-            <td><strong><%= inr(b.total) %></strong></td>
-            <td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td>
-            <td><a class="btn btn-sm btn-outline-dark" href="/staff/bookings/<%= b.id %>/">Open</a></td>
-          </tr>
-        <% } %>
-      </tbody>
-    </table>
+
+  <div class="mgr-card">
+    <div class="mgr-card-head">
+      <h2 class="mgr-card-title">Maintenance</h2>
+      <a class="mgr-card-link" href="/staff/tasks/?kind=MAINTENANCE">View</a>
+    </div>
+    <div class="mgr-ops-list">
+      <a class="mgr-ops-row" href="/staff/tasks/?kind=MAINTENANCE"><span>Open Requests</span><strong><%= mt.open %></strong></a>
+      <a class="mgr-ops-row" href="/staff/tasks/?kind=MAINTENANCE"><span>In Progress</span><strong><%= mt.inProgress %></strong></a>
+      <a class="mgr-ops-row" href="/staff/tasks/?kind=MAINTENANCE"><span>Resolved (Today)</span><strong><%= mt.done %></strong></a>
+    </div>
   </div>
 </section>
 <% } %>
 
-<% if (recentTransactions && recentTransactions.length) { %>
-<section class="mb-4">
-  <div class="section-heading"><div><h2 class="h4 mb-0">Transaction History</h2></div><a href="/staff/payments/">Verify payments</a></div>
+<% if (hasBookingsPerm || canViewMoney) { %>
+<section class="<%= (hasBookingsPerm && canViewMoney) ? 'mgr-band-lower' : 'mb-3' %>">
+  <% if (hasBookingsPerm) { %>
+    <div class="mgr-card">
+      <div class="mgr-card-head flex-wrap">
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+          <h2 class="mgr-card-title">Recent Reservations</h2>
+          <div class="mgr-filter-pills" role="group" aria-label="Filter reservations">
+            <button type="button" class="mgr-filter-pill is-active" data-res-filter="all">All</button>
+            <button type="button" class="mgr-filter-pill" data-res-filter="PENDING">Pending</button>
+            <button type="button" class="mgr-filter-pill" data-res-filter="CONFIRMED">Confirmed</button>
+            <button type="button" class="mgr-filter-pill" data-res-filter="CHECKED_IN">Checked-In</button>
+            <button type="button" class="mgr-filter-pill" data-res-filter="CHECKED_OUT">Checked-Out</button>
+            <button type="button" class="mgr-filter-pill" data-res-filter="CANCELLED">Cancelled</button>
+          </div>
+        </div>
+        <a class="mgr-card-link" href="/staff/bookings/">View All</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table mgr-res-table mb-0">
+          <thead>
+            <tr>
+              <th>Reservation ID</th>
+              <th>Guest Name</th>
+              <th>Room</th>
+              <th>Check-in</th>
+              <th>Check-out</th>
+              <th>Guests</th>
+              <% if (canViewMoney) { %><th>Amount</th><% } %>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% if (recentReservations && recentReservations.length) { %>
+              <% recentReservations.forEach((b, idx) => { %>
+                <tr data-res-row data-res-status="<%= b.status %>"<%= idx >= 5 ? ' hidden' : '' %>>
+                  <td><a href="/staff/bookings/<%= b.id %>/"><strong><%= b.reference %></strong></a></td>
+                  <td><%= b.customer_name %></td>
+                  <td title="<%= b.room_type_name || '' %>"><%= b.room_number %></td>
+                  <td><%= formatDate(b.check_in) %></td>
+                  <td><%= formatDate(b.check_out) %></td>
+                  <td><%= b.guests || 1 %></td>
+                  <% if (canViewMoney) { %><td><strong><%= inr(b.total) %></strong></td><% } %>
+                  <td><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></td>
+                  <td><a class="btn btn-sm btn-outline-dark" href="/staff/bookings/<%= b.id %>/">View</a></td>
+                </tr>
+              <% }) %>
+            <% } else { %>
+              <tr><td colspan="<%= canViewMoney ? 9 : 8 %>" class="text-muted">No reservations yet.</td></tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  <% } %>
+
+  <% if (canViewMoney) { %>
+    <div class="mgr-card" data-rev-overview>
+      <div class="mgr-card-head">
+        <h2 class="mgr-card-title">Revenue Overview</h2>
+        <select class="form-select form-select-sm w-auto" data-rev-range aria-label="Revenue range">
+          <option value="month" selected>This Month</option>
+          <option value="today">Today</option>
+          <option value="year">This Year</option>
+        </select>
+      </div>
+      <div class="mgr-rev-list">
+        <div class="mgr-rev-row"><span>Room Revenue</span><strong data-rev-item="room"><%= inr(revRoom) %></strong></div>
+        <div class="mgr-rev-row"><span>Restaurant Revenue</span><strong data-rev-item="restaurant"><%= inr(revRestaurant) %></strong></div>
+        <div class="mgr-rev-row"><span>Events &amp; Banquet</span><strong data-rev-item="events"><%= inr(revEvents) %></strong></div>
+        <div class="mgr-rev-row"><span>Other Services</span><strong data-rev-item="other"><%= inr(revOther) %></strong></div>
+      </div>
+      <div class="mgr-rev-total">
+        <span>Total Revenue</span>
+        <strong data-rev-item="total"><%= inr(revTotal) %></strong>
+      </div>
+      <script type="application/json" id="mgr-rev-data"><%- JSON.stringify(revRangesPayload) %></script>
+    </div>
+  <% } %>
+</section>
+<% } %>
+
+<% if (tasks && tasks.length > 0) { %>
+<section class="mgr-card">
+  <div class="mgr-card-head">
+    <h2 class="mgr-card-title">My Open Tasks</h2>
+    <a class="mgr-card-link" href="/staff/tasks/">All tasks</a>
+  </div>
   <div class="table-responsive">
-    <table class="table">
-      <thead><tr><th>Date &amp; Time</th><th>Guest</th><th>Method</th><th>Transaction Ref</th><th>Amount</th><th>Status</th></tr></thead>
+    <table class="table mgr-res-table mb-0">
+      <thead><tr><th>Task</th><th>Room</th><th>Department</th><th>Status</th><th>Action</th></tr></thead>
       <tbody>
-        <% for (const p of recentTransactions) { %>
+        <% for (const t of tasks) { %>
           <tr>
-            <td><%= formatDateTime(p.created_at) %></td>
-            <td><%= p.customer_name %></td>
-            <td><span class="method-pill"><%= p.method %></span></td>
-            <td><%= p.reference || p.booking_reference %></td>
-            <td><strong><%= inr(p.amount) %></strong></td>
-            <td><span class="badge text-bg-<%= badge(p.status) %>"><%= displayLabel(p.status) %></span></td>
+            <td><strong><%= t.title %></strong></td>
+            <td><%= t.room_number ? ('Room ' + t.room_number) : 'General' %></td>
+            <td><%= displayLabel(t.kind) %></td>
+            <td><span class="badge text-bg-<%= badge(t.status) %>"><%= displayLabel(t.status) %></span></td>
+            <td><a class="btn btn-sm btn-outline-dark" href="/staff/tasks/">Open</a></td>
           </tr>
         <% } %>
       </tbody>
@@ -129,29 +460,4 @@
   </div>
 </section>
 <% } %>
-
-<div class="dashboard-columns">
-  <div class="content-stack">
-    <% if (arrivals !== null) { %>
-      <section class="surface dashboard-section">
-        <div class="section-heading"><div><p class="page-eyebrow">Today</p><h2>Arrivals</h2></div><span class="text-muted"><%= arrivals.length %></span></div>
-        <ul class="list-group list-group-flush">
-          <% if (arrivals.length) { %><% for (const b of arrivals) { %><li class="list-group-item d-flex justify-content-between align-items-center"><span><a href="/staff/bookings/<%= b.id %>/"><%= b.reference %></a><small class="d-block text-muted"><%= b.customer_name %> · Room <%= b.room_number %></small></span><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No arrivals scheduled.</li><% } %>
-        </ul>
-      </section>
-      <section class="surface dashboard-section">
-        <div class="section-heading"><div><p class="page-eyebrow">Today</p><h2>Departures</h2></div><span class="text-muted"><%= departures.length %></span></div>
-        <ul class="list-group list-group-flush">
-          <% if (departures.length) { %><% for (const b of departures) { %><li class="list-group-item d-flex justify-content-between align-items-center"><span><a href="/staff/bookings/<%= b.id %>/"><%= b.reference %></a><small class="d-block text-muted"><%= b.customer_name %> · Room <%= b.room_number %></small></span><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No departures scheduled.</li><% } %>
-        </ul>
-      </section>
-    <% } %>
-  </div>
-  <section class="surface dashboard-section">
-    <div class="section-heading"><div><p class="page-eyebrow">Assigned to you</p><h2>My tasks</h2></div><a href="/staff/tasks/">All tasks</a></div>
-    <ul class="list-group list-group-flush">
-      <% if (tasks.length) { %><% for (const t of tasks) { %><li class="list-group-item"><strong><%= t.title %></strong><small class="d-block text-muted"><% if (t.room_number) { %>Room <%= t.room_number %> · <% } %><%= displayLabel(t.kind) %></small><span class="badge text-bg-<%= badge(t.status) %> mt-2"><%= displayLabel(t.status) %></span></li><% } %><% } else { %><li class="list-group-item text-muted">No open tasks assigned to you.</li><% } %>
-    </ul>
-  </section>
-</div>
 <%- include('../layouts/bottom') %>

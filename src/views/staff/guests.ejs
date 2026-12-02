@@ -1,0 +1,245 @@
+<%- include('../layouts/top', { heading: 'Guests' }) %>
+<%
+  const guestList = Array.isArray(typeof guests !== 'undefined' ? guests : (typeof customers !== 'undefined' ? customers : []))
+    ? (typeof guests !== 'undefined' ? guests : (typeof customers !== 'undefined' ? customers : []))
+    : [];
+  const safeQ = typeof q !== 'undefined' ? String(q || '') : (typeof filters !== 'undefined' && filters && filters.q ? String(filters.q) : '');
+  const rawKpis = typeof kpis !== 'undefined' && kpis ? kpis : null;
+  const kpiData = {
+    totalGuests: rawKpis && rawKpis.totalGuests != null ? Number(rawKpis.totalGuests) : guestList.length,
+    inHouseGuests: rawKpis && rawKpis.inHouseGuests != null
+      ? Number(rawKpis.inHouseGuests)
+      : guestList.filter((c) => c.guest_status === 'IN_HOUSE' || c.current_stay).length,
+    upcomingArrivals: rawKpis && rawKpis.upcomingArrivals != null
+      ? Number(rawKpis.upcomingArrivals)
+      : guestList.filter((c) => c.guest_status === 'UPCOMING').length,
+    verifiedGuests: rawKpis && rawKpis.verifiedGuests != null
+      ? Number(rawKpis.verifiedGuests)
+      : guestList.filter((c) => Boolean(c.verified || (c.id_type && c.id_last4))).length,
+  };
+
+  const uniqueFloors = (typeof floors !== 'undefined' && Array.isArray(floors) && floors.length)
+    ? floors
+    : [...new Set(guestList.map((c) => c.current_stay?.floor).filter((f) => f !== null && f !== undefined && f !== ''))]
+        .sort((a, b) => Number(a) - Number(b) || String(a).localeCompare(String(b)));
+
+  const uniqueRoomTypes = (typeof roomTypes !== 'undefined' && Array.isArray(roomTypes) && roomTypes.length)
+    ? roomTypes
+    : [...new Set(guestList.map((c) => c.current_stay?.room_type_name || c.current_stay?.room_type).filter(Boolean))].sort();
+
+  const statusMeta = (st) => {
+    switch (st) {
+      case 'IN_HOUSE': return { label: 'In-House', cls: 'text-bg-primary' };
+      case 'UPCOMING': return { label: 'Upcoming', cls: 'text-bg-warning' };
+      case 'CHECKED_OUT': return { label: 'Checked Out', cls: 'text-bg-secondary' };
+      default: return { label: 'Registered', cls: 'text-bg-light border text-dark' };
+    }
+  };
+
+  const buildGuestDetail = (c) => {
+    const stay = c.current_stay || c.latestBooking || null;
+    const isVerified = Boolean(c.verified || (c.id_type && c.id_last4));
+    const status = c.guest_status || (c.isInHouse ? 'IN_HOUSE' : (c.hasUpcoming ? 'UPCOMING' : 'REGISTERED'));
+    return {
+      id: c.id,
+      full_name: c.full_name || 'Guest',
+      initials: initials(c.full_name || 'G'),
+      email: c.email || '',
+      mobile: c.mobile || '',
+      is_active: c.is_active !== false,
+      id_type: c.id_type || '',
+      id_last4: c.id_last4 || '',
+      verified: isVerified,
+      address: c.address || '',
+      city: c.city || '',
+      state: c.state || '',
+      pin_code: c.pin_code || '',
+      total_stays: Number(c.total_stays != null ? c.total_stays : (c.stayCount != null ? c.stayCount : 0)),
+      guest_status: status,
+      current_stay: stay ? {
+        id: stay.id,
+        reference: stay.reference || '',
+        room_number: stay.room_number || '',
+        room_type: stay.room_type_name || stay.room_type || '',
+        floor: stay.floor != null ? stay.floor : '',
+        check_in: stay.check_in ? String(stay.check_in).slice(0, 10) : '',
+        check_out: stay.check_out ? String(stay.check_out).slice(0, 10) : '',
+        status: stay.status || '',
+        total: Number(stay.total || 0),
+        paid: Number(stay.paid || 0),
+        balance: Number(stay.balance != null ? stay.balance : Math.max(0, Number(stay.total || 0) - Number(stay.paid || 0))),
+        nights: Number(stay.nights || 0),
+      } : null,
+      recent_bookings: Array.isArray(c.recent_bookings) ? c.recent_bookings : [],
+    };
+  };
+%>
+
+
+
+<section class="rms-page">
+  <header class="rms-header-banner">
+    <div class="rms-header-copy">
+      <h1>Guests</h1>
+      <p>View, search and manage guest profiles, stays, reservations and verification details.</p>
+    </div>
+    <div class="rms-header-photo" aria-hidden="true">
+      <img src="/img/guest-lake-banner.jpg" alt="">
+    </div>
+  </header>
+
+  <section class="rms-kpi-strip" aria-label="Guests summary">
+    <a class="rms-kpi-card gst-kpi-btn is-active text-decoration-none" href="<%= currentPath %>">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">Total Guests</span>
+        <strong class="rms-kpi-value"><%= kpiData.totalGuests %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--total" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      </span>
+    </a>
+
+    <a class="rms-kpi-card gst-kpi-btn text-decoration-none" href="<%= currentPath %>?status=IN_HOUSE">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">Checked In</span>
+        <strong class="rms-kpi-value"><%= kpiData.inHouseGuests %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--occupied" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>
+      </span>
+    </a>
+
+    <a class="rms-kpi-card gst-kpi-btn text-decoration-none" href="<%= currentPath %>?status=UPCOMING">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">Upcoming</span>
+        <strong class="rms-kpi-value"><%= kpiData.upcomingArrivals %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--reserved" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      </span>
+    </a>
+
+    <a class="rms-kpi-card gst-kpi-btn text-decoration-none" href="<%= currentPath %>?verification=verified">
+      <div class="rms-kpi-meta">
+        <span class="rms-kpi-label">Verified ID</span>
+        <strong class="rms-kpi-value"><%= kpiData.verifiedGuests %></strong>
+      </div>
+      <span class="rms-kpi-badge rms-kpi-badge--available" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+    </a>
+  </section>
+
+<form method="get" class="rms-filter-card"><div class="rms-filter-bar">
+<input class="form-control" type="search" name="q" value="<%= filters.q %>" placeholder="Search guest name, email, phone or ID" aria-label="Search guests">
+<select class="form-select" name="status" aria-label="Stay status"><option value="">All stay statuses</option><% for(const st of ['IN_HOUSE','UPCOMING','CHECKED_OUT','REGISTERED']) { %><option value="<%= st %>" <%= filters.status===st?'selected':'' %>><%= displayLabel(st) %></option><% } %></select>
+<select class="form-select" name="verification" aria-label="Verification"><option value="">All verification</option><option value="verified" <%= filters.verification==='verified'?'selected':'' %>>Verified</option><option value="pending" <%= filters.verification==='pending'?'selected':'' %>>Pending</option></select>
+<select class="form-select" name="sort" aria-label="Sort guests"><% for(const [v,l] of [['name','Name A?Z'],['newest','Newest'],['stays','Most stays']]) { %><option value="<%= v %>" <%= filters.sort===v?'selected':'' %>><%= l %></option><% } %></select>
+<button class="btn btn-primary">Search</button><a class="btn btn-outline-secondary" href="<%= currentPath %>">Reset</a></div></form>
+
+  <section class="rms-table-card">
+    <div class="table-responsive">
+      <table class="table rms-table align-middle mb-0" id="guests-directory-table">
+        <thead>
+          <tr>
+            <th scope="col">Guest ID</th>
+            <th scope="col">Guest Name</th>
+            <th scope="col">Contact</th>
+            <th scope="col">Room</th>
+            <th scope="col">Total Stays</th>
+            <th scope="col">Stay Status</th>
+            <th scope="col">ID Verification</th>
+            <th scope="col" class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (guestList.length) { %>
+            <% guestList.forEach((c, idx) => {
+              const detail = buildGuestDetail(c);
+              const stay = detail.current_stay;
+              const meta = statusMeta(detail.guest_status);
+              const searchBlob = [
+                detail.full_name,
+                detail.email,
+                detail.mobile,
+                detail.id_type,
+                detail.id_last4,
+                detail.city,
+                stay ? stay.reference : '',
+                stay ? stay.room_number : '',
+                stay ? stay.room_type : ''
+              ].filter(Boolean).join(' ').toLowerCase();
+            %>
+              <tr
+                data-guest-row
+                data-guest-id="<%= detail.id %>"
+                data-guest-search-text="<%= searchBlob %>"
+                data-guest-floor="<%= stay && stay.floor !== '' ? String(stay.floor) : '' %>"
+                data-guest-type="<%= stay && stay.room_type ? String(stay.room_type) : '' %>"
+                data-guest-status="<%= detail.guest_status %>"
+                data-guest-verified="<%= detail.verified ? 'verified' : 'unverified' %>"
+              >
+                <td class="text-muted">G-<%= c.id %></td>
+                <td>
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="gst-avatar"><%= detail.initials %></span>
+                    <div class="min-w-0">
+                      <span class="fw-semibold d-block text-truncate"><%= detail.full_name %></span>
+                      <small class="text-muted text-truncate d-block">
+                        <%= stay && stay.reference ? stay.reference : (detail.email || '—') %>
+                      </small>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="small fw-medium"><%= detail.mobile || '—' %></div>
+                  <div class="small text-muted text-truncate" style="max-width: 190px;"><%= detail.email || '—' %></div>
+                </td>
+                <td>
+                  <% if (stay && stay.room_number) { %>
+                    <div class="fw-medium">Room <%= stay.room_number %></div>
+                    <% if (stay.floor !== '') { %><small class="text-muted">Floor <%= stay.floor %></small><% } %>
+                  <% } else { %>
+                    <span class="text-muted">—</span>
+                  <% } %>
+                </td>
+                <td><%= c.total_stays || 0 %></td>
+                <td><span class="badge <%= meta.cls %>"><%= meta.label %></span></td>
+                <td>
+                  <% if (detail.verified) { %>
+                    <span class="badge text-bg-success">Verified</span>
+                    
+                  <% } else { %>
+                    <span class="badge text-bg-light border text-dark">Pending</span>
+                  <% } %>
+                </td>
+                <td class="text-end">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-dark"
+                    data-pms-drawer-url="/staff/guests/<%= detail.id %>/details/" data-pms-drawer-title="Guest profile"
+                    
+                    aria-label="View <%= detail.full_name %> details"
+                  >
+                    View
+                  </button>
+                </td>
+              </tr>
+            <% }) %>
+            <tr data-guest-empty-filter hidden>
+              <td colspan="8" class="text-center py-4 text-muted">No guests match the selected filters.</td>
+            </tr>
+          <% } else { %>
+            <tr>
+              <td colspan="8" class="text-center py-4 text-muted">No guests match this search.</td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
+
+<% const pageUrl=p=>currentPath+'?'+new URLSearchParams({...filters,page:p,size:pagination.pageSize}).toString(); %>
+<footer class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 border rounded bg-white"><span class="small text-muted"><%= pagination.total %> guests ? Page <%= pagination.page %> of <%= pagination.pages %></span><div class="d-flex gap-2"><a class="btn btn-sm btn-outline-secondary <%= pagination.page<=1?'disabled':'' %>" href="<%= pageUrl(pagination.page-1) %>">Previous</a><a class="btn btn-sm btn-outline-secondary <%= pagination.page>=pagination.pages?'disabled':'' %>" href="<%= pageUrl(pagination.page+1) %>">Next</a></div></footer>
+<%- include('../layouts/bottom') %>

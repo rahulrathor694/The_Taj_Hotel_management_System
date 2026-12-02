@@ -16,6 +16,7 @@ async function notify(userId, message, conn = null) {
     [userId, String(message || "").slice(0, 250)],
     conn
   );
+  await query("INSERT INTO email_outbox (user_id, subject, body) VALUES (?, ?, ?)", [userId, "Hotel account update", String(message || "").slice(0, 4000)], conn);
 }
 
 module.exports = { audit, notify };

@@ -1,3 +1,12 @@
 ﻿<%- include('../layouts/top', { heading: title }) %>
-<div class="card form-card mx-auto"><div class="card-body"><p class="page-eyebrow">Account security</p><h1 class="h3 mb-3">Check your email</h1><p>If an account exists for that email, we’ve sent a password reset link. In local mode, the link may appear in the server console.</p><a class="btn btn-primary" href="/login/">Back to sign in</a></div></div>
+<div class="auth-shell mx-auto" style="max-width: 440px;">
+  <section class="auth-card card shadow-sm border-0 text-center">
+    <div class="card-body p-4 p-md-5">
+      <img class="auth-mark mb-3" src="/img/logo-mark.png" alt="<%= site.hotel_name %>" width="48" height="48">
+      <h1 class="h3 mb-2">Check your email</h1>
+      <p class="text-muted small mb-4">If an account exists for that email, we’ve sent a password reset link. In local mode, the link may appear in the server console.</p>
+      <a class="btn btn-primary w-100" href="/login/">Back to sign in</a>
+    </div>
+  </section>
+</div>
 <%- include('../layouts/bottom') %>

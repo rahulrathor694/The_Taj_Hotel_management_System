@@ -17,10 +17,9 @@ function verifyCsrfToken(req, res, next) {
     (req.body && req.body._csrf) ||
     req.get("x-csrf-token") ||
     req.get("x-csrftoken") ||
-    (req.query && req.query._csrf) ||
     "";
 
-  if (!expected || !supplied || supplied.length !== expected.length) {
+  if (typeof supplied !== "string" || !expected || Buffer.byteLength(supplied) !== Buffer.byteLength(expected)) {
     return res.status(403).render("errors/403");
   }
   if (!crypto.timingSafeEqual(Buffer.from(String(supplied)), Buffer.from(String(expected)))) {

@@ -1,0 +1,4 @@
+<% if (manager) { %>
+<label class="form-label" for="<%= prefix %>_customer">Guest account</label>
+<select class="form-select mb-3" id="<%= prefix %>_customer" name="customer_id" required><option value="">Select guest</option><% for (const customer of customers) { %><option value="<%= customer.id %>"><%= customer.full_name %> — <%= customer.email %></option><% } %></select>
+<% } %>

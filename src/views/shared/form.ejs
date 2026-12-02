@@ -1,6 +1,9 @@
 <%- include('../layouts/top') %>
 <% if (publicPage) { %>
-  <header class="page-intro"><div><p class="page-eyebrow">Hotel account</p><h1><%= title %></h1></div></header>
+  <header class="page-intro"><div><h1><%= title %></h1></div></header>
+<% } %>
+<% if (user && user.role === 'CUSTOMER' && typeof currentPath === 'string' && (currentPath.startsWith('/account/profile') || currentPath.startsWith('/password'))) { %>
+  <%- include('../partials/accountTabs') %>
 <% } %>
 <div class="card form-card"><div class="card-body">
 <% const hasFileField = fields.some((f) => f.type === 'file'); %>
@@ -10,7 +13,7 @@
     <div class="alert alert-danger"><% for (const err of nonFieldErrors) { %><div><%= err %></div><% } %></div>
   <% } %>
   <%- include('../partials/formFields', { fields }) %>
-  <button class="btn btn-gold"><%= button %></button>
+  <button class="btn btn-primary"><%= button %></button>
   <% if (passwordLink) { %><a class="btn btn-link" href="/password/">Change password</a><% } %>
 </form></div></div>
 <%- include('../layouts/bottom') %>

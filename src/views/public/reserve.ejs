@@ -1,0 +1,157 @@
+<%- include('../layouts/top') %>
+<div class="booking-stepper mb-4" aria-label="Booking progress">
+  <div class="step-item is-done"><span class="step-num">1</span><span class="step-label">Room Selection</span></div>
+  <div class="step-item is-active"><span class="step-num">2</span><span class="step-label">Stay Details</span></div>
+  <div class="step-item"><span class="step-num">3</span><span class="step-label">Guest Information</span></div>
+  <div class="step-item"><span class="step-num">4</span><span class="step-label">Review &amp; Payment</span></div>
+  <div class="step-item"><span class="step-num">5</span><span class="step-label">Confirmation</span></div>
+</div>
+
+<header class="page-intro">
+  <div>
+    <h1>Configure Your Stay · <%= roomType.name %></h1>
+    <p>Adjust dates, occupancy, meal plan, and optional services. No login required until you proceed to Book Now.</p>
+  </div>
+  <a class="btn btn-outline-dark btn-sm" href="/rooms/<%= roomType.id %>/">Room Details</a>
+</header>
+
+<% if (stayError) { %><div class="alert alert-danger"><%= stayError %></div><% } %>
+<% if (offerError) { %><div class="alert alert-warning"><%= offerError %></div><% } %>
+
+<div class="row g-4 align-items-start">
+  <div class="col-lg-7">
+    <section class="surface p-4">
+      <h2 class="h5 mb-3">Stay Configuration</h2>
+      <form method="post" id="reserve-config-form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label" for="res_check_in">Check-in Date</label>
+            <input class="form-control" id="res_check_in" name="check_in" type="date" value="<%= config.checkIn %>" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="res_check_out">Check-out Date</label>
+            <input class="form-control" id="res_check_out" name="check_out" type="date" value="<%= config.checkOut %>" required>
+          </div>
+        </div>
+        <div class="row g-3 mb-3">
+          <div class="col-md-4">
+            <label class="form-label" for="res_adults">Adults</label>
+            <input class="form-control" id="res_adults" name="adults" type="number" min="1" max="10" value="<%= config.adults %>" required>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="res_children">Children</label>
+            <input class="form-control" id="res_children" name="children" type="number" min="0" max="10" value="<%= config.children %>">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="res_rooms">Rooms</label>
+            <input class="form-control" id="res_rooms" name="rooms" type="number" min="1" max="6" value="<%= config.roomsCount %>" required>
+          </div>
+        </div>
+        <div class="row g-3 mb-3">
+          <div class="col-md-4">
+            <label class="form-label" for="res_children_ages">Children's Ages (if any)</label>
+            <input class="form-control" id="res_children_ages" name="children_ages" value="<%= config.childrenAges %>" placeholder="e.g., 5, 9" maxlength="60">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="res_bed_type">Bed Type</label>
+            <select class="form-select" id="res_bed_type" name="bed_type">
+              <option value="KING" <%= (config.bedType || 'KING') === 'KING' ? 'selected' : '' %>>King Bed</option>
+              <option value="QUEEN" <%= config.bedType === 'QUEEN' ? 'selected' : '' %>>Queen Bed</option>
+              <option value="TWIN" <%= config.bedType === 'TWIN' ? 'selected' : '' %>>Twin Beds</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="res_meal_plan">Meal Plan</label>
+            <select class="form-select" id="res_meal_plan" name="meal_plan">
+              <option value="ROOM_ONLY" <%= config.mealPlan === 'ROOM_ONLY' ? 'selected' : '' %>>Room Only (Standard)</option>
+              <option value="BREAKFAST" <%= config.mealPlan === 'BREAKFAST' ? 'selected' : '' %>>Breakfast Included (+<%= inr(650) %>/guest/night)</option>
+              <option value="HALF_BOARD" <%= config.mealPlan === 'HALF_BOARD' ? 'selected' : '' %>>Half Board: Breakfast &amp; Dinner (+<%= inr(1450) %>/guest/night)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="res_extra_bed" name="extra_bed" value="1" <%= config.extraBed ? 'checked' : '' %>>
+          <label class="form-check-label" for="res_extra_bed">Add Extra Bed (+<%= inr(1200) %> per room / night)</label>
+        </div>
+
+        <% if (services && services.length) { %>
+          <div class="mb-3">
+            <label class="form-label d-block">Optional Hotel Services</label>
+            <div class="row g-2">
+              <% for (const svc of services) { %>
+                <div class="col-md-6">
+                  <label class="form-check border rounded p-2 d-flex align-items-center gap-2 m-0">
+                    <input class="form-check-input m-0" type="checkbox" name="service_ids" value="<%= svc.id %>" <%= config.serviceIds.includes(Number(svc.id)) ? 'checked' : '' %>>
+                    <span class="small"><%= svc.name %> (<strong><%= inr(svc.price) %></strong>)</span>
+                  </label>
+                </div>
+              <% } %>
+            </div>
+          </div>
+        <% } %>
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label" for="res_offer">Offer / Coupon Code</label>
+            <input class="form-control" id="res_offer" name="offer_code" value="<%= config.offerCode %>" placeholder="Optional promo code" maxlength="20">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="res_requests">Special Requests</label>
+            <input class="form-control" id="res_requests" name="special_requests" value="<%= config.specialRequests %>" placeholder="Floor preference, early arrival..." maxlength="500">
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mt-4">
+          <button type="submit" formmethod="get" formaction="/reserve/<%= roomType.id %>/" class="btn btn-outline-dark">Update Quote</button>
+          <button type="submit" class="btn btn-primary" <%= stayError ? 'disabled' : '' %>>Book Now &rarr;</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <aside class="col-lg-5">
+    <section class="surface p-4">
+      <div class="d-flex gap-3 align-items-center mb-3">
+        <% if (roomType.cover && (roomType.cover.image || roomType.cover.path)) { %>
+          <img src="<%= mediaUrl(roomType.cover.image || roomType.cover.path) %>" alt="<%= roomType.name %>" class="rounded-2" style="width:92px;height:68px;object-fit:cover;flex:none;">
+        <% } %>
+        <div>
+          <h2 class="h5 mb-1"><%= roomType.name %></h2>
+          <div class="small text-muted">
+            <%= availableCount %> room(s) available &middot; Max <%= roomType.capacity %> guests/room
+          </div>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-sm mb-3">
+          <tbody>
+            <tr><td>Room Charge (<%= config.roomsCount %> room &times; <%= pricing.nights %> night)</td><td class="text-end"><%= inr(pricing.roomSubtotal) %></td></tr>
+            <% if (pricing.discountTotal > 0) { %>
+              <tr class="text-success"><td>Offer Discount (<%= offer ? offer.code : '' %>)</td><td class="text-end">&minus;<%= inr(pricing.discountTotal) %></td></tr>
+            <% } %>
+            <% if (pricing.mealCharge > 0) { %>
+              <tr><td>Meal Plan (<%= config.mealPlan.replace('_', ' ') %>)</td><td class="text-end"><%= inr(pricing.mealCharge) %></td></tr>
+            <% } %>
+            <% if (pricing.extraBedCharge > 0) { %>
+              <tr><td>Extra Bed</td><td class="text-end"><%= inr(pricing.extraBedCharge) %></td></tr>
+            <% } %>
+            <% if (pricing.servicesCharge > 0) { %>
+              <tr><td>Optional Services</td><td class="text-end"><%= inr(pricing.servicesCharge) %></td></tr>
+            <% } %>
+            <tr><td>GST (<%= Number(pricing.taxRate) %>%)</td><td class="text-end"><%= inr(pricing.taxTotal) %></td></tr>
+            <tr class="fw-bold"><td>Estimated Total (Pay at Hotel)</td><td class="text-end"><%= inr(pricing.grandTotal) %></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="guest-payment-note">
+        <strong>Pay at Hotel · Cash on Arrival</strong>
+        <p class="mb-0 small">No online payment required. Physical room number is allocated at check-in.</p>
+      </div>
+    </section>
+  </aside>
+</div>
+<%- include('../layouts/bottom') %>

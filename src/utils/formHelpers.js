@@ -27,9 +27,11 @@ function buildSearchFormData(query = {}, roomTypes = []) {
     guests: query.guests || "2",
     room_type: query.room_type || "",
     max_price: query.max_price || "",
+    children: query.children || "",
+    rooms: query.rooms || "1",
   };
   const errors = {};
-  const hasParams = Boolean(query.check_in || query.check_out || query.guests || query.room_type || query.max_price);
+  const hasParams = Boolean(query.check_in || query.check_out || query.guests || query.room_type || query.max_price || query.children || query.rooms);
 
   if (hasParams) {
     const { parseIsoDate, nightsBetween } = require("../services/rulesService");
@@ -46,6 +48,14 @@ function buildSearchFormData(query = {}, roomTypes = []) {
     if (!Number.isInteger(g) || g < 1 || g > 10) {
       errors.guests = ["Guests must be between 1 and 10."];
     }
+    const c = Number(values.children);
+    if (!Number.isInteger(c) || c < 0 || c > 10) {
+      errors.children = ["Children must be between 0 and 10."];
+    }
+    const r = Number(values.rooms);
+    if (!Number.isInteger(r) || r < 1 || r > 10) {
+      errors.rooms = ["Rooms must be between 1 and 10."];
+    }
     if (values.max_price !== "" && (Number.isNaN(Number(values.max_price)) || Number(values.max_price) < 0)) {
       errors.max_price = ["Enter a valid non-negative price."];
     }
@@ -55,13 +65,10 @@ function buildSearchFormData(query = {}, roomTypes = []) {
     [
       { name: "check_in", label: "Check in", type: "date", required: true },
       { name: "check_out", label: "Check out", type: "date", required: true },
-      { name: "guests", label: "Guests", type: "number", min: 1, max: 10, required: true },
-      {
-        name: "room_type",
-        label: "Room type",
-        type: "select",
-        options: [{ value: "", label: "Any category" }, ...roomTypes.map((rt) => ({ value: String(rt.id), label: rt.name }))],
-      },
+      { name: "guests", label: "Adults", type: "number", min: 1, max: 10, required: true },
+      { name: "children", label: "Children", type: "number", min: 0, max: 10 },
+      { name: "room_type", label: "Room type", type: "select", options: [{ value: "", label: "Any category" }, ...roomTypes.map((rt) => ({ value: String(rt.id), label: rt.name }))] },
+      { name: "rooms", label: "Rooms", type: "number", min: 1, max: 10 },
       { name: "max_price", label: "Max price per night", type: "number", min: 0 },
     ],
     values,

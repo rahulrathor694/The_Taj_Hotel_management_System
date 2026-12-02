@@ -2,7 +2,7 @@ const env = require("./env");
 
 let pool = null;
 // Vercel deployments without DATABASE_URL run in read-only demo mode.
-let databaseAvailable = !(env.isVercel && !env.databaseUrl);
+let databaseAvailable = !env.demoMode;
 let connectionChecked = false;
 
 function convertSqlToPostgres(sql) {
@@ -49,6 +49,12 @@ function convertSqlToPostgres(sql) {
 
 function getPool() {
   if (pool) return pool;
+  if (env.embeddedDb && !env.production) {
+    const { PGlite } = require("@electric-sql/pglite");
+    const db = new PGlite({ dataDir: env.embeddedDb === ":memory:" ? undefined : env.embeddedDb, parsers: { 1082: (v) => v, 1700: (v) => v } });
+    pool = { query: (...args) => db.query(...args), end: () => db.close(), embedded: db };
+    return pool;
+  }
   if (env.isVercel && !env.databaseUrl && env.dbEngine === "postgres") {
     throw new Error("DATABASE_URL is required for PostgreSQL on Vercel.");
   }
@@ -61,7 +67,7 @@ function getPool() {
     const poolConfig = env.databaseUrl
       ? {
           connectionString: env.databaseUrl,
-          ssl: env.databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false },
+          ssl: /localhost|127\.0\.0\.1/.test(env.databaseUrl) ? false : { rejectUnauthorized: true },
           max: 10,
         }
       : {
@@ -70,7 +76,7 @@ function getPool() {
           user: env.db.user,
           password: env.db.password,
           database: env.db.database,
-          ssl: env.db.host === "localhost" ? false : { rejectUnauthorized: false },
+          ssl: env.db.host === "localhost" ? false : { rejectUnauthorized: true },
           max: 10,
         };
     pool = new Pool(poolConfig);
@@ -94,7 +100,7 @@ function getPool() {
 }
 
 async function query(sql, params = [], conn = null) {
-  if (!databaseAvailable) return [];
+  if (!databaseAvailable) throw Object.assign(new Error("Database unavailable. Please try again later."), { status: 503 });
   const executor = conn || getPool();
   if (env.dbEngine === "postgres") {
     const { text, isInsert } = convertSqlToPostgres(sql);
@@ -112,14 +118,16 @@ async function query(sql, params = [], conn = null) {
 }
 
 async function queryOne(sql, params = [], conn = null) {
-  if (!databaseAvailable) return null;
   const rows = await query(sql, params, conn);
   return rows[0] || null;
 }
 
 async function withTransaction(fn) {
-  if (!databaseAvailable) return fn(null);
+  if (!databaseAvailable) throw Object.assign(new Error("Database unavailable."), { status: 503 });
   const activePool = getPool();
+  if (activePool.embedded) {
+    return activePool.embedded.transaction(async (tx) => fn({ query: (...args) => tx.query(...args) }));
+  }
   if (env.dbEngine === "postgres") {
     const client = await activePool.connect();
     try {
@@ -158,9 +166,21 @@ async function checkConnection() {
     return true;
   } catch (err) {
     databaseAvailable = false;
-    console.warn(`Database offline; running in demo mode. ${err.message}`);
+    if (!env.demoMode) throw new Error("Database connection failed. Configure DATABASE_URL, or explicitly set DEMO_MODE=true for a read-only preview.");
     return false;
   }
+}
+
+// Used by the development server to recover from a corrupt embedded database.
+async function resetConnection() {
+  try {
+    if (pool && typeof pool.end === "function") await pool.end();
+  } catch {
+    // The old handle may already be unusable.
+  }
+  pool = null;
+  connectionChecked = false;
+  databaseAvailable = !env.demoMode;
 }
 
 module.exports = {
@@ -175,6 +195,7 @@ module.exports = {
     return connectionChecked;
   },
   checkConnection,
+  resetConnection,
   query,
   queryOne,
   withTransaction,

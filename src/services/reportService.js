@@ -16,20 +16,37 @@ const TITLES = {
   cancellations: "Cancelled bookings",
   expenses: "Expenses",
   profit: "Profit and revenue summary",
+  cash: "Cash Collection Report",
+  restaurant: "Restaurant Revenue",
+  events: "Event Revenue",
+  housekeeping: "Housekeeping Performance",
+  maintenance: "Maintenance Report",
+  attendance: "Employee Attendance",
+  services: "Service Request Performance",
+  complaints: "Complaints Report",
 };
 
 function spanBounds(start, end) {
-  return [`${start} 00:00:00`, `${end} 23:59:59.999999`];
+  const offset = process.env.HOTEL_UTC_OFFSET || "+05:30";
+  if (require("../config/env").dbEngine === "mysql") return [`${start} 00:00:00`, `${end} 23:59:59.999999`];
+  return [`${start}T00:00:00${offset}`, `${end}T23:59:59.999999${offset}`];
 }
+
+const COLLECTIONS = `(SELECT COALESCE(verified_at,created_at) AS recorded_at,amount FROM payments WHERE status='SUCCESS' AND method='CASH'
+  UNION ALL SELECT created_at AS recorded_at,amount FROM restaurant_cash_entries WHERE kind='COLLECT'
+  UNION ALL SELECT created_at AS recorded_at,amount FROM event_cash_entries WHERE kind='COLLECT')`;
+const CASH_REFUNDS = `(SELECT created_at AS recorded_at,amount FROM refunds
+  UNION ALL SELECT created_at AS recorded_at,amount FROM restaurant_cash_entries WHERE kind='REFUND'
+  UNION ALL SELECT created_at AS recorded_at,amount FROM event_cash_entries WHERE kind='REFUND')`;
 
 async function revenueBetween(start, end) {
   const [fromDt, toDt] = spanBounds(start, end);
   const payRow = await queryOne(
-    "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE status = 'SUCCESS' AND verified_at BETWEEN ? AND ?",
+    `SELECT COALESCE(SUM(amount), 0) AS total FROM ${COLLECTIONS} entries WHERE recorded_at BETWEEN ? AND ?`,
     [fromDt, toDt]
   );
   const refRow = await queryOne(
-    "SELECT COALESCE(SUM(amount), 0) AS total FROM refunds WHERE created_at BETWEEN ? AND ?",
+    `SELECT COALESCE(SUM(amount), 0) AS total FROM ${CASH_REFUNDS} entries WHERE recorded_at BETWEEN ? AND ?`,
     [fromDt, toDt]
   );
   return rules.fromPaise(rules.toPaise(payRow.total) - rules.toPaise(refRow.total));
@@ -45,7 +62,7 @@ function isoWeekKey(dateStr) {
 }
 
 function periodKey(dateStr, kind) {
-  const iso = String(dateStr).slice(0, 10);
+  const iso = rules.hotelDateIso(dateStr);
   if (kind === "daily") return iso;
   if (kind === "weekly") return isoWeekKey(iso);
   if (kind === "monthly") return iso.slice(0, 7);
@@ -55,11 +72,11 @@ function periodKey(dateStr, kind) {
 async function revenueRows(kind, start, end) {
   const [fromDt, toDt] = spanBounds(start, end);
   const payments = await query(
-    "SELECT verified_at, amount FROM payments WHERE status = 'SUCCESS' AND verified_at BETWEEN ? AND ?",
+    `SELECT recorded_at AS verified_at,amount FROM ${COLLECTIONS} entries WHERE recorded_at BETWEEN ? AND ?`,
     [fromDt, toDt]
   );
   const refunds = await query(
-    "SELECT created_at, amount FROM refunds WHERE created_at BETWEEN ? AND ?",
+    `SELECT recorded_at AS created_at,amount FROM ${CASH_REFUNDS} entries WHERE recorded_at BETWEEN ? AND ?`,
     [fromDt, toDt]
   );
 
@@ -118,6 +135,48 @@ async function build(kind, start, end) {
       columns: ["Period", "Received", "Refunded", "Net revenue"],
       rows: await revenueRows(kind, start, end),
     };
+  }
+  if (kind === "cash") {
+    const list = await query(`SELECT p.id, p.amount, p.reference, p.status, p.created_at, p.verified_at,
+      b.reference AS booking_reference, u.full_name AS guest_name FROM payments p
+      JOIN bookings b ON b.id=p.booking_id JOIN users u ON u.id=b.customer_id
+      WHERE p.method='CASH' AND p.created_at BETWEEN ? AND ? ORDER BY p.created_at DESC`, [fromDt,toDt]);
+    const operational=await query(`SELECT e.id,e.kind,e.amount,e.created_at,v.id AS target_id,u.full_name AS guest_name,'EVENT' AS source
+      FROM event_cash_entries e JOIN venue_reservations v ON v.id=e.reservation_id JOIN users u ON u.id=v.customer_id WHERE e.created_at BETWEEN ? AND ?
+      UNION ALL SELECT e.id,e.kind,e.amount,e.created_at,o.id AS target_id,u.full_name AS guest_name,'DINING' AS source
+      FROM restaurant_cash_entries e JOIN restaurant_orders o ON o.id=e.order_id JOIN users u ON u.id=o.customer_id WHERE e.created_at BETWEEN ? AND ?`,[fromDt,toDt,fromDt,toDt]);
+    list.push(...operational.map(e=>({...e,id:e.source+'-'+e.id,booking_reference:e.source+'-'+e.target_id,verified_at:e.created_at,status:e.kind==='REFUND'?'REFUND':'SUCCESS',amount:e.kind==='REFUND'?-Number(e.amount):e.amount})));
+    list.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    return { title, columns: ["Collection ID","Booking","Guest","Recorded","Verified","Amount","Status"], rows: list.map(p=>[p.id,p.booking_reference,p.guest_name,rules.formatDisplayDateTime(p.created_at),p.verified_at?rules.formatDisplayDateTime(p.verified_at):"Pending",rules.moneyStr(p.amount),displayLabel(p.status)]) };
+  }
+  if (kind === "restaurant") {
+    const list=await query(`SELECT ro.id, ro.status, ro.total, ro.created_at, u.full_name, r.number AS room_number,
+      rt.name AS table_name FROM restaurant_orders ro JOIN users u ON u.id=ro.customer_id
+      LEFT JOIN bookings b ON b.id=ro.booking_id LEFT JOIN rooms r ON r.id=b.room_id
+      LEFT JOIN restaurant_tables rt ON rt.id=ro.table_id WHERE ro.created_at BETWEEN ? AND ? ORDER BY ro.created_at DESC`,[fromDt,toDt]);
+    return {title,columns:["Order ID","Guest","Room / Table","Created","Status","Order Amount"],rows:list.map(o=>[o.id,o.full_name,o.room_number||o.table_name||"?",rules.formatDisplayDateTime(o.created_at),displayLabel(o.status),rules.moneyStr(o.status==='CANCELLED'?0:o.total)])};
+  }
+  if (kind === "events") {
+    const list=await query(`SELECT e.id AS entry_id,e.kind,e.amount,e.created_at,v.id,v.starts_at,v.status,h.name AS hall,u.full_name
+      FROM event_cash_entries e JOIN venue_reservations v ON v.id=e.reservation_id JOIN banquet_halls h ON h.id=v.venue_id
+      JOIN users u ON u.id=v.customer_id WHERE e.created_at BETWEEN ? AND ? ORDER BY e.created_at`,[fromDt,toDt]);
+    return {title,columns:["Event ID","Customer","Hall","Event Date","Cash Recorded","Entry Type","Amount","Status"],rows:list.map(v=>[v.id,v.full_name,v.hall,rules.formatDisplayDateTime(v.starts_at),rules.formatDisplayDateTime(v.created_at),v.kind,rules.moneyStr(v.kind==='REFUND'?-Number(v.amount):v.amount),displayLabel(v.status)])};
+  }
+  if (["housekeeping","maintenance"].includes(kind)) {
+    const list=await query(`SELECT t.*, r.number AS room_number, u.full_name AS employee, td.due_at, td.inspected_at FROM tasks t LEFT JOIN rooms r ON r.id=t.room_id LEFT JOIN users u ON u.id=t.assigned_to_id LEFT JOIN task_details td ON td.task_id=t.id WHERE t.kind=? AND t.created_at BETWEEN ? AND ? ORDER BY t.created_at DESC`,[kind.toUpperCase(),fromDt,toDt]);
+    return {title,columns:["Task ID","Room","Description","Assigned Employee","Priority","Status","Due","Inspected"],rows:list.map(t=>[t.id,t.room_number||"?",t.title,t.employee||"Unassigned",displayLabel(t.priority),displayLabel(t.status),t.due_at?rules.formatDisplayDateTime(t.due_at):"?",t.inspected_at?rules.formatDisplayDateTime(t.inspected_at):"?"])};
+  }
+  if (kind === "attendance") {
+    const list=await query(`SELECT a.*, u.full_name,s.department FROM attendance a JOIN users u ON u.id=a.user_id JOIN staff s ON s.user_id=u.id WHERE a.work_date BETWEEN ? AND ? ORDER BY a.work_date DESC,u.full_name`,[start,end]);
+    return {title,columns:["Employee","Department","Date","Clock In","Clock Out"],rows:list.map(a=>[a.full_name,displayLabel(a.department),rules.formatDisplayDate(a.work_date),rules.formatDisplayDateTime(a.clock_in),a.clock_out?rules.formatDisplayDateTime(a.clock_out):"On duty"])};
+  }
+  if (kind === "services") {
+    const list=await query(`SELECT so.*,s.name,b.reference,r.number,u.full_name FROM service_orders so JOIN services s ON s.id=so.service_id JOIN bookings b ON b.id=so.booking_id JOIN rooms r ON r.id=b.room_id JOIN users u ON u.id=b.customer_id WHERE so.created_at BETWEEN ? AND ? ORDER BY so.created_at DESC`,[fromDt,toDt]);
+    return {title,columns:["Request ID","Guest","Booking","Room","Service","Quantity","Requested","Status"],rows:list.map(o=>[o.id,o.full_name,o.reference,o.number,o.name,o.quantity,rules.formatDisplayDateTime(o.created_at),displayLabel(o.status)])};
+  }
+  if (kind === "complaints") {
+    const list=await query(`SELECT c.*,u.full_name,b.reference FROM complaints c JOIN users u ON u.id=c.customer_id LEFT JOIN bookings b ON b.id=c.booking_id WHERE c.created_at BETWEEN ? AND ? ORDER BY c.created_at DESC`,[fromDt,toDt]);
+    return {title,columns:["Complaint ID","Guest","Booking","Subject","Created","Status","Response"],rows:list.map(c=>[c.id,c.full_name,c.reference||"?",c.subject,rules.formatDisplayDateTime(c.created_at),displayLabel(c.status),c.response])};
   }
   if (kind === "occupancy") {
     const maxEnd = rules.addDaysIso(start, 366);

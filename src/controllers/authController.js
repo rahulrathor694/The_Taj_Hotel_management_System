@@ -16,7 +16,7 @@ const { normalizeFields } = require("../utils/formHelpers");
 
 function safeNextUrl(nextVal) {
   const target = String(nextVal || "").trim();
-  if (target.startsWith("/") && !target.startsWith("//")) return target;
+  if (target.startsWith("/") && !target.startsWith("//") && !/[\\\r\n]/.test(target)) return target;
   return "";
 }
 
@@ -25,11 +25,12 @@ async function loginGet(req, res) {
     { name: "email", label: "Email", type: "email", required: true },
     { name: "password", label: "Password", type: "password", required: true },
   ]);
-  res.render("account/login", { title: "Sign in", fields });
+  res.render("account/login", { title: "Sign in", fields, nextUrl: safeNextUrl(req.query.next) });
 }
 
 async function loginPost(req, res, next) {
   try {
+    const nextUrl = safeNextUrl(req.query.next || req.body.next);
     const email = String(req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
     const errors = {};
@@ -46,7 +47,7 @@ async function loginPost(req, res, next) {
     );
 
     if (Object.keys(errors).length > 0) {
-      return res.render("account/login", { title: "Sign in", fields });
+      return res.render("account/login", { title: "Sign in", fields, nextUrl });
     }
 
     const site = await getSiteSettings();
@@ -57,7 +58,7 @@ async function loginPost(req, res, next) {
     );
     if (Number(attemptRow.cnt) >= site.login_max_attempts) {
       req.flash("error", `Too many failed attempts. Try again in ${site.lockout_minutes} minutes.`);
-      return res.render("account/login", { title: "Sign in", fields });
+      return res.render("account/login", { title: "Sign in", fields, nextUrl });
     }
 
     const user = await queryOne("SELECT * FROM users WHERE LOWER(email) = ?", [email]);
@@ -65,10 +66,14 @@ async function loginPost(req, res, next) {
     if (valid) {
       await query("DELETE FROM login_attempts WHERE email = ?", [email]);
       await query("UPDATE users SET last_login = NOW(6) WHERE id = ?", [user.id]);
+      const pendingBooking = req.session.pendingBooking;
+      await new Promise((resolve, reject) => req.session.regenerate((err) => err ? reject(err) : resolve()));
       req.session.userId = user.id;
+      req.session.authHash = user.password;
+      if (pendingBooking) req.session.pendingBooking = pendingBooking;
       await audit(req, "Signed in", user);
-      const nextTarget = safeNextUrl(req.query.next);
-      return res.redirect(nextTarget || ROLE_HOME[user.role] || "/");
+      await new Promise((resolve, reject) => req.session.save((err) => err ? reject(err) : resolve()));
+      return res.redirect(nextUrl || ROLE_HOME[user.role] || "/");
     }
 
     await query("INSERT INTO login_attempts (email, ip) VALUES (?, ?)", [
@@ -76,7 +81,7 @@ async function loginPost(req, res, next) {
       (req.ip || "").slice(0, 45),
     ]);
     req.flash("error", "Invalid email or password.");
-    return res.render("account/login", { title: "Sign in", fields });
+    return res.render("account/login", { title: "Sign in", fields, nextUrl });
   } catch (err) {
     return next(err);
   }
@@ -95,32 +100,18 @@ async function logout(req, res, next) {
   }
 }
 
-function registerFields(values = {}, errors = {}) {
-  return normalizeFields(
-    [
-      { name: "full_name", label: "Full name", type: "text", required: true, maxLength: 120 },
-      { name: "email", label: "Email", type: "email", required: true },
-      { name: "mobile", label: "Mobile", type: "text", required: true, maxLength: 15 },
-      { name: "password", label: "Password", type: "password", required: true },
-      { name: "confirm_password", label: "Confirm password", type: "password", required: true },
-    ],
-    values,
-    errors
-  );
-}
-
 function registerGet(req, res) {
-  res.render("shared/form", {
+  res.render("account/register", {
     title: "Create your account",
-    button: "Register",
-    fields: registerFields(),
-    nonFieldErrors: [],
-    passwordLink: false,
+    values: {},
+    errors: {},
+    nextUrl: safeNextUrl(req.query.next),
   });
 }
 
 async function registerPost(req, res, next) {
   try {
+    const nextUrl = safeNextUrl(req.query.next || req.body.next);
     const fullName = String(req.body.full_name || "").trim();
     const email = String(req.body.email || "").trim().toLowerCase();
     const rawMobile = String(req.body.mobile || "").trim();
@@ -154,12 +145,11 @@ async function registerPost(req, res, next) {
     }
 
     if (Object.keys(errors).length > 0) {
-      return res.render("shared/form", {
+      return res.render("account/register", {
         title: "Create your account",
-        button: "Register",
-        fields: registerFields({ full_name: fullName, email, mobile: rawMobile }, errors),
-        nonFieldErrors: [],
-        passwordLink: false,
+        values: { full_name: fullName, email, mobile: rawMobile },
+        errors,
+        nextUrl,
       });
     }
 
@@ -179,16 +169,26 @@ async function registerPost(req, res, next) {
     await audit(req, "Registered", user);
     if (env.emailVerification) {
       const token = createActionToken(user, "verify", 60 * 48);
-      const link = `${req.protocol}://${req.get("host")}/verify/${encodeURIComponent(token)}/`;
+      const link = `${env.appUrl}/verify/${encodeURIComponent(token)}/`;
       await sendMail({
         to: user.email,
         subject: "Verify your account",
         text: `Open this link to activate your account:\n${link}`,
       });
       req.flash("success", "Check your email for the verification link.");
-    } else {
-      req.flash("success", "Account created. Please sign in.");
+      return res.redirect(nextUrl ? `/login/?next=${encodeURIComponent(nextUrl)}` : "/login/");
     }
+    if (nextUrl) {
+      const pendingBooking = req.session.pendingBooking;
+      await new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
+      req.session.userId = user.id;
+      req.session.authHash = user.password;
+      if (pendingBooking) req.session.pendingBooking = pendingBooking;
+      await new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
+      req.flash("success", "Account created. Continue with your reservation.");
+      return res.redirect(nextUrl);
+    }
+    req.flash("success", "Account created. Please sign in.");
     return res.redirect("/login/");
   } catch (err) {
     return next(err);
@@ -264,6 +264,7 @@ async function changePasswordPost(req, res, next) {
 
     const newHash = await hashPassword(new1);
     await query("UPDATE users SET password = ? WHERE id = ?", [newHash, req.user.id]);
+    req.session.authHash = newHash;
     await audit(req, "Changed password");
     req.flash("success", "Password changed.");
     return res.redirect(ROLE_HOME[req.user.role] || "/");
@@ -296,7 +297,7 @@ async function passwordResetPost(req, res, next) {
     const user = await queryOne("SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1", [email]);
     if (user) {
       const token = createActionToken(user, "reset", 60);
-      const link = `${req.protocol}://${req.get("host")}/reset/${encodeURIComponent(token)}/`;
+      const link = `${env.appUrl}/reset/${encodeURIComponent(token)}/`;
       const site = await getSiteSettings();
       await sendMail({
         to: user.email,

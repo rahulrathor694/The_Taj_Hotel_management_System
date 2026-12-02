@@ -1,84 +1,47 @@
-const fs = require("fs");
+const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
 const multer = require("multer");
+const sharp = require("sharp");
 const env = require("../config/env");
 const { getSupabaseAdmin } = require("../config/supabase");
-
-const ALLOWED_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
-const MAX_SIZE_BYTES = 5 * 1024 * 1024;
+const { verifyCsrfToken } = require("./csrf");
 
 function createImageUploader(subfolder) {
-  // Vercel's function filesystem is read-only and is not persistent between invocations.
-  const useMemory = env.isVercel;
-  const supabase = useMemory ? getSupabaseAdmin() : null;
-  const targetDir = path.join(env.uploadsDir, subfolder);
-  if (!useMemory) {
-    fs.mkdirSync(targetDir, { recursive: true });
-  }
-
-  const storage = useMemory
-    ? multer.memoryStorage()
-    : multer.diskStorage({
-        destination: (_req, _file, cb) => cb(null, targetDir),
-        filename: (_req, file, cb) => {
-          const ext = path.extname(file.originalname || "").toLowerCase();
-          const base = path
-            .basename(file.originalname || "image", ext)
-            .replace(/[^a-zA-Z0-9_-]/g, "_")
-            .slice(0, 40);
-          const unique = crypto.randomBytes(4).toString("hex");
-          cb(null, `${base}_${unique}${ext}`);
-        },
-      });
-
-  const fileFilter = (_req, file, cb) => {
-    const ext = path.extname(file.originalname || "").toLowerCase();
-    if (!ALLOWED_EXT.has(ext)) {
-      return cb(new Error("Only JPG, JPEG, PNG, and WEBP images are allowed."));
-    }
-    return cb(null, true);
-  };
-
-  const uploader = multer({
-    storage,
-    fileFilter,
-    limits: { fileSize: MAX_SIZE_BYTES },
-  });
-
-  const single = (fieldName) => {
-    const mw = uploader.single(fieldName);
-    return (req, res, next) => {
-      mw(req, res, async (err) => {
-        if (err) return next(err);
-        if (!req.file) return next();
-
-        if (useMemory && req.file.buffer) {
-          if (!supabase) {
-            return next(new Error("Image uploads require Supabase Storage on Vercel."));
-          }
-          try {
-            const ext = path.extname(req.file.originalname || "").toLowerCase();
-            const unique = crypto.randomBytes(6).toString("hex");
-            const objectPath = `${subfolder}/${Date.now()}_${unique}${ext}`;
-            const { error } = await supabase.storage
-              .from(env.supabase.bucket)
-              .upload(objectPath, req.file.buffer, { contentType: req.file.mimetype, upsert: true });
-            if (error) return next(new Error(`Storage upload failed: ${error.message}`));
-            const { data } = supabase.storage.from(env.supabase.bucket).getPublicUrl(objectPath);
-            req.file.storedPath = data.publicUrl;
-          } catch (uploadErr) {
-            return next(uploadErr);
-          }
+  if (!/^[a-z]+$/.test(subfolder)) throw new Error("Invalid upload folder.");
+  const parser = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 30 } });
+  return { single: (fieldName) => (req, res, next) => {
+    parser.single(fieldName)(req, res, async (err) => {
+      if (err) return next(err);
+      let csrfPassed = false;
+      verifyCsrfToken(req, res, () => { csrfPassed = true; });
+      if (!csrfPassed) return;
+      if (!req.file) return next();
+      try {
+        const image = sharp(req.file.buffer, { limitInputPixels: 40000000, animated: false });
+        const meta = await image.metadata();
+        if (!["jpeg", "png", "webp"].includes(meta.format)) throw new Error("Upload a valid JPEG, PNG or WebP image.");
+        const buffer = await image.rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer();
+        const filename = `${crypto.randomBytes(16).toString("hex")}.webp`;
+        const objectPath = `${subfolder}/${filename}`;
+        if (env.isVercel) {
+          const supabase = getSupabaseAdmin();
+          if (!supabase) throw new Error("Persistent image storage is not configured.");
+          const { error } = await supabase.storage.from(env.supabase.bucket).upload(objectPath, buffer, { contentType: "image/webp", upsert: false });
+          if (error) throw new Error("Image storage upload failed.");
+          req.file.storedPath = supabase.storage.from(env.supabase.bucket).getPublicUrl(objectPath).data.publicUrl;
         } else {
-          req.file.storedPath = `${subfolder}/${req.file.filename}`;
+          const targetDir = path.join(env.uploadsDir, subfolder);
+          await fs.mkdir(targetDir, { recursive: true });
+          await fs.writeFile(path.join(targetDir, filename), buffer, { flag: "wx" });
+          req.file.storedPath = objectPath;
         }
-        return next();
-      });
-    };
-  };
-
-  return { single };
+        req.file.filename = filename;
+        req.file.mimetype = "image/webp";
+        delete req.file.buffer;
+        next();
+      } catch { next(new Error("The image could not be validated or stored. Use a JPEG, PNG or WebP up to 5 MB.")); }
+    });
+  } };
 }
-
 module.exports = { createImageUploader };

@@ -1,170 +1,432 @@
+<%
+const cmsData = typeof cms !== 'undefined' && cms ? cms : {};
+const cmsSeo = cmsData.seo || {};
+const cmsGeneral = cmsData.general || {};
+const cmsHeaderFooter = cmsData.header_footer || {};
+const brandName = cmsGeneral.hotel_name || site.hotel_name || 'THE TAJ';
+const reqPath = typeof currentPath === 'string' ? currentPath : '';
+const noIndexPrefixes = ['/panel', '/staff', '/account', '/login', '/register'];
+const isNoIndex = noIndexPrefixes.some((p) => reqPath.startsWith(p));
+const resolvedTitle = (reqPath === '/' && cmsSeo.meta_title)
+  ? cmsSeo.meta_title
+  : (title ? `${title} · ${brandName}` : (cmsSeo.meta_title || brandName));
+const resolvedDesc = (typeof metaDescription === 'string' && metaDescription)
+  ? metaDescription
+  : (cmsSeo.meta_description || cmsGeneral.tagline || site.tagline || 'Luxury accommodation, dining, and event spaces.');
+const resolvedOgTitle = (typeof ogTitle === 'string' && ogTitle)
+  ? ogTitle
+  : (cmsSeo.og_title || resolvedTitle);
+const resolvedOgDesc = (typeof ogDescription === 'string' && ogDescription)
+  ? ogDescription
+  : (cmsSeo.og_description || resolvedDesc);
+const resolvedRobots = isNoIndex ? 'noindex, nofollow' : (cmsSeo.robots || 'index, follow');
+const resolvedFavicon = cmsGeneral.favicon_url || cmsSeo.favicon_url || '/img/logo-mark.png';
+%>
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title><%= title %> · <%= site.hotel_name %></title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link href="/css/theme.css" rel="stylesheet">
-<link rel="icon" type="image/png" href="/img/logo-mark.png">
+<meta name="theme-color" content="#1e3028">
+<title><%= resolvedTitle %></title>
+<meta name="description" content="<%= resolvedDesc %>">
+<meta property="og:title" content="<%= resolvedOgTitle %>">
+<meta property="og:description" content="<%= resolvedOgDesc %>">
+<meta name="robots" content="<%= resolvedRobots %>">
+<link href="/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="/css/theme.css?v=20261202e" rel="stylesheet">
+<% if (user && user.role !== 'CUSTOMER' && !publicPage) { %><link href="/css/pms.css?v=20261202" rel="stylesheet"><% } %>
+<link rel="icon" type="image/png" href="<%= resolvedFavicon %>">
 </head>
-<body class="<%= user && !publicPage ? 'is-portal-body' : '' %>">
+<%
+const isPortal = Boolean(user && !publicPage);
+const authPrefixes = ['/login', '/register', '/password-reset', '/reset', '/activate', '/verify'];
+const isAuthPage = !isPortal && typeof currentPath === 'string' && authPrefixes.some((p) => currentPath.startsWith(p));
+%>
+<body class="<%= isPortal ? (user.role === 'CUSTOMER' ? 'is-portal-body' : 'is-portal-body pms-body') : (isAuthPage ? 'is-auth-body' : '') %>">
+<a class="skip-link" href="#main-content">Skip to main content</a>
 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-<% if (user && !publicPage) { %>
-<% const portalName = user.role === 'ADMIN' ? 'ADMIN PORTAL' : (user.role === 'STAFF' ? 'STAFF PORTAL' : 'GUEST PORTAL'); %>
-<% const searchAction = user.role === 'ADMIN' ? '/panel/bookings/' : (user.role === 'STAFF' ? '/staff/bookings/' : '/account/bookings/'); %>
+<% if (isPortal) { %>
+<%
+const portalName = user.role === 'ADMIN' ? 'Hotel Management' : user.role === 'STAFF' ? 'Staff Workspace' : 'Guest Portal';
+const portalHome = user.role === 'ADMIN' ? '/panel/' : user.role === 'STAFF' ? '/staff/' : '/account/';
+let groups = [];
+let customerLinks = [];
+const customerIcons = {
+  home: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>',
+  calendar: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  utensils: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
+  concierge: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18h20"/><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 6v4"/><path d="M10 6h4"/></svg>',
+  housekeeping: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M16 3H8l-2 4h12l-2-4Z"/><path d="M9 12h6"/></svg>',
+  receipt: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2l-3 2-3-2-2 2-2-2-3 2Z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h5"/></svg>',
+  sparkles: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>',
+  'life-buoy': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="4.93" y1="4.93" x2="9.17" y2="9.17"/><line x1="14.83" y1="14.83" x2="19.07" y2="19.07"/><line x1="14.83" y1="9.17" x2="19.07" y2="4.93"/><line x1="4.93" y1="19.07" x2="9.17" y2="14.83"/></svg>',
+  star: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  bell: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+  user: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+  settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+};
+const staffIcons = {
+  Dashboard: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
+  Reservations: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  'Front Desk': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18h20"/><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 6v4"/><path d="M9 6h6"/></svg>',
+  'Rooms & Inventory': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>',
+  Guests: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  Housekeeping: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M16 3H8l-2 4h12l-2-4Z"/><path d="M9 12h6"/></svg>',
+  Maintenance: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+  Rooms: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>',
+  'Room Status': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>',
+  'My Tasks': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+  'Housekeeping & Maintenance': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7"/><path d="M16 3H8l-2 4h12l-2-4Z"/><path d="M9 12h6"/></svg>',
+  'Task Assignments': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>',
+  'Service Requests': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18h20"/><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 6v4"/><path d="M10 6h4"/></svg>',
+  'Restaurant & Kitchen': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
+  'Banquets & Events': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>',
+  Complaints: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  'Complaints & Support': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  'Guest Complaints': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  Employees: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+  'Employees & HR': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  'Staff Management': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>',
+  'Shifts & Leave': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  'Shifts & Attendance': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  'Roles & Permissions': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+  Permissions: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+  Payments: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+  'Billing & Finance': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+  'Cash Verification': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>',
+  Refunds: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+  'Refund Approvals': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+  Reports: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+  Expenses: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2l-3 2-3-2-2 2-2-2-3 2Z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h5"/></svg>',
+  'Expense Categories': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+  Inventory: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+  'Stock Log': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+  Suppliers: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>',
+  'Room Categories': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  'Room Photos': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  Amenities: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>',
+  'Guest Services': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="4.93" y1="4.93" x2="9.17" y2="9.17"/><line x1="14.83" y1="14.83" x2="19.07" y2="19.07"/><line x1="14.83" y1="9.17" x2="19.07" y2="4.93"/><line x1="4.93" y1="19.07" x2="9.17" y2="14.83"/></svg>',
+  'Website Content': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  'Website Management': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  Gallery: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  Offers: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
+  FAQs: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  Reviews: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  'Hotel Settings': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  Settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  'Audit Log': '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>',
+  Security: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  Preferences: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+  Notifications: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+  _default: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/></svg>',
+};
+if (user.role === 'CUSTOMER') {
+  customerLinks = [
+    ['/account/', 'My Account', 'home'],
+    ['/account/bookings/', 'Reservations', 'calendar'],
+    ['/operations/restaurant/', 'Dining & Restaurant', 'utensils'],
+    ['/operations/restaurant/?tab=room-service', 'Room Service', 'concierge'],
+    ['/account/housekeeping/', 'Housekeeping', 'sparkles'],
+    ['/account/bills/', 'Bills & Invoices', 'receipt'],
+    ['/operations/banquet/', 'Events & Banquets', 'sparkles'],
+    ['/account/support/', 'Help & Support', 'life-buoy'],
+    ['/account/reviews/', 'My Reviews', 'star'],
+    ['/notifications/', 'Notifications', 'bell'],
+    ['/account/profile/', 'Profile Settings', 'user'],
+  ];
+} else {
+  const isAdmin = user.role === 'ADMIN';
+  const flatLinks = [[isAdmin ? '/panel/' : '/staff/', 'Dashboard']];
+  if (isAdmin || can.view_bookings || can.checkin_checkout || can.manage_payments) {
+    flatLinks.push([isAdmin ? '/panel/bookings/' : '/staff/bookings/', 'Reservations']);
+  }
+  if (isAdmin || can.checkin_checkout || can.view_bookings) {
+    flatLinks.push(['/staff/front-desk/', 'Front Desk']);
+  }
+  if (isAdmin || can['rooms.view'] || can.update_room_status || can.housekeeping || can.maintenance) {
+    flatLinks.push(['/staff/rooms/', 'Rooms & Inventory']);
+  }
+  if (isAdmin || can.view_bookings || can.checkin_checkout) {
+    flatLinks.push([isAdmin ? '/panel/customers/' : '/staff/guests/', 'Guests']);
+  }
+  if (isAdmin || can.housekeeping || can.maintenance || can['housekeeping.view'] || can['maintenance.view']) {
+    flatLinks.push(['/staff/tasks/?scope=management', 'Housekeeping & Maintenance']);
+  }
+  flatLinks.push(['/staff/tasks/?scope=mine', 'My Tasks']);
+  if (isAdmin || can['restaurant.manage']) {
+    flatLinks.push(['/operations/restaurant/', 'Restaurant & Kitchen']);
+  }
+  if (isAdmin || can['banquet.manage']) {
+    flatLinks.push(['/operations/banquet/', 'Banquets & Events']);
+  }
+  if (isAdmin || can['services.view'] || can['services.update'] || can['services.manage'] || can.service_requests) {
+    flatLinks.push(['/staff/services/', 'Service Requests']);
+  }
+  if (isAdmin || can.complaints) {
+    flatLinks.push(['/staff/complaints/', 'Complaints & Support']);
+  }
+  if (isAdmin || can.manage_payments) {
+    flatLinks.push([isAdmin ? '/panel/payments/' : '/staff/payments/', 'Billing & Finance']);
+  }
+  if (isAdmin || can['staff.view']) {
+    flatLinks.push(['/panel/staff/', 'Employees & HR']);
+  }
+  if (isAdmin || can['staff.view'] || can['staff.create'] || can['staff.update']) {
+    flatLinks.push(['/panel/staff/manage/', 'Staff Management']);
+  }
+  flatLinks.push(['/operations/workforce/', 'Shifts & Leave']);
+  if (isAdmin || can.view_reports) {
+    flatLinks.push(['/panel/reports/', 'Reports']);
+  }
+  if (isAdmin) {
+    flatLinks.push(['/panel/website/', 'Website Management']);
+  }
+  flatLinks.push([isAdmin ? '/panel/settings/' : '/profile/motion/', 'Settings']);
+  groups = [{ label: 'Workspace', open: true, links: flatLinks }];
+}
+%>
 <div class="panel portal-<%= String(user.role).toLowerCase() %>" id="portal-shell">
-  <aside class="sidebar" id="portal-sidebar">
+  <div class="sidebar-scrim" id="<%= user.role === 'CUSTOMER' ? 'sidebar-scrim' : 'pms-sidebar-scrim' %>" hidden></div>
+  <aside class="sidebar" id="<%= user.role === 'CUSTOMER' ? 'portal-sidebar' : 'pms-sidebar' %>" aria-label="Workspace sidebar">
     <div class="sidebar-top">
-      <a class="brand sidebar-brand" href="/">
-        <img src="/img/logo-mark.png" alt="<%= site.hotel_name %>">
-        <span class="sidebar-brand-text">
-          <strong><%= site.hotel_name %></strong>
-          <small><%= portalName %></small>
-        </span>
-      </a>
-      <button type="button" class="sidebar-collapse-btn" id="sidebar-collapse-btn" title="Toggle sidebar" aria-label="Toggle sidebar">&laquo;</button>
+      <a class="brand sidebar-brand" href="/"><img src="/img/logo-mark.png" alt=""><span><strong><%= site.hotel_name %></strong><small><%= portalName %></small></span></a>
+      <button type="button" class="sidebar-close" id="<%= user.role === 'CUSTOMER' ? 'sidebar-close' : 'pms-sidebar-close' %>" aria-label="Close navigation">&times;</button>
     </div>
-
-    <nav aria-label="Portal navigation" id="portal-nav">
-    <% if (user.role === "CUSTOMER") { %>
-      <a href="/account/" data-nav><span class="nav-ico">⌂</span><span class="nav-txt">Dashboard</span></a>
-      <a href="/search/" data-nav><span class="nav-ico">✦</span><span class="nav-txt">Book a Room</span><span class="nav-pill nav-pill-gold">New</span></a>
-      <a href="/account/bookings/" data-nav><span class="nav-ico">▤</span><span class="nav-txt">Bookings &amp; Billing</span></a>
-      <a href="/account/profile/" data-nav><span class="nav-ico">◎</span><span class="nav-txt">My Profile</span></a>
-      <a href="/profile/motion/" data-nav><span class="nav-ico">✧</span><span class="nav-txt">Animated Profile</span></a>
-      <a href="/account/reviews/" data-nav><span class="nav-ico">★</span><span class="nav-txt">Reviews</span></a>
-      <a href="/account/support/" data-nav><span class="nav-ico">✉</span><span class="nav-txt">Help &amp; Support</span></a>
-    <% } else if (user.role === "ADMIN") { %>
-      <a href="/panel/" data-nav><span class="nav-ico">⌂</span><span class="nav-txt">Dashboard</span></a>
-      <a href="/panel/bookings/" data-nav><span class="nav-ico">▤</span><span class="nav-txt">Reservations &amp; Booking</span><span class="nav-pill nav-pill-gold">New</span></a>
-      <a href="/panel/customers/" data-nav><span class="nav-ico">⚇</span><span class="nav-txt">Guest Management</span></a>
-      <a href="/panel/data/rooms/" data-nav><span class="nav-ico">☗</span><span class="nav-txt">Room Operations</span></a>
-      <a href="/panel/staff/" data-nav><span class="nav-ico">✦</span><span class="nav-txt">Staff &amp; Housekeeping</span></a>
-      <a href="/panel/payments/" data-nav><span class="nav-ico">⛃</span><span class="nav-txt">Transactions &amp; Billing</span></a>
-      <a href="/panel/reports/" data-nav><span class="nav-ico">◩</span><span class="nav-txt">Reporting &amp; Analytics</span></a>
-      <a href="/notifications/" data-nav><span class="nav-ico">✉</span><span class="nav-txt">Inbox &amp; Alerts</span><% if (unread) { %><span class="nav-pill nav-pill-red"><%= unread %></span><% } %></a>
-      <a href="/panel/settings/" data-nav><span class="nav-ico">⚙</span><span class="nav-txt">Settings</span></a>
-      <a href="/profile/motion/" data-nav><span class="nav-ico">✧</span><span class="nav-txt">Animated Profile</span></a>
-
-      <div class="sidebar-group-label">Catalog &amp; Ops</div>
-      <a href="/panel/data/room-types/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Room Categories</span></a>
-      <a href="/panel/data/room-images/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Room Photos</span></a>
-      <a href="/panel/data/amenities/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Amenities</span></a>
-      <a href="/panel/data/tasks/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Tasks</span></a>
-      <a href="/panel/data/inventory/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Inventory</span></a>
-      <a href="/panel/data/stock/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Purchases / Issues</span></a>
-      <a href="/panel/data/suppliers/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Suppliers</span></a>
-      <a href="/panel/data/expenses/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Expenses</span></a>
-      <a href="/panel/data/expense-categories/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Expense Categories</span></a>
-      <a href="/panel/feedback/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Reviews</span></a>
-      <a href="/staff/complaints/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Complaints &amp; Support</span></a>
-      <a href="/staff/services/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Service Requests</span></a>
-      <a href="/panel/data/services/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Service Menu</span></a>
-      <a href="/panel/data/gallery/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Website Photos</span></a>
-      <a href="/panel/data/offers/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Offers</span></a>
-      <a href="/panel/data/faqs/" data-nav><span class="nav-ico">·</span><span class="nav-txt">FAQs</span></a>
-      <a href="/panel/activity/" data-nav><span class="nav-ico">·</span><span class="nav-txt">Activity Logs</span></a>
-    <% } else { %>
-      <a href="/staff/" data-nav><span class="nav-ico">⌂</span><span class="nav-txt">Dashboard</span></a>
-      <% if (can.view_bookings || can.checkin_checkout || can.manage_payments) { %><a href="/staff/bookings/" data-nav><span class="nav-ico">▤</span><span class="nav-txt">Reservations &amp; Booking</span><span class="nav-pill nav-pill-gold">New</span></a><% } %>
-      <% if (can.update_room_status || can.housekeeping || can.maintenance) { %><a href="/staff/rooms/" data-nav><span class="nav-ico">☗</span><span class="nav-txt">Room Operations</span></a><% } %>
-      <a href="/staff/tasks/" data-nav><span class="nav-ico">✦</span><span class="nav-txt">Staff &amp; Housekeeping</span></a>
-      <% if (can.manage_payments) { %><a href="/staff/payments/" data-nav><span class="nav-ico">⛃</span><span class="nav-txt">Transactions &amp; Billing</span></a><% } %>
-      <% if (can.view_reports) { %><a href="/panel/reports/" data-nav><span class="nav-ico">◩</span><span class="nav-txt">Reporting &amp; Analytics</span></a><% } %>
-      <% if (can.service_requests) { %><a href="/staff/services/" data-nav><span class="nav-ico">★</span><span class="nav-txt">Service Requests</span></a><% } %>
-      <% if (can.complaints) { %><a href="/staff/complaints/" data-nav><span class="nav-ico">✉</span><span class="nav-txt">Complaints &amp; Support</span></a><% } %>
-      <a href="/notifications/" data-nav><span class="nav-ico">🔔</span><span class="nav-txt">Inbox &amp; Alerts</span><% if (unread) { %><span class="nav-pill nav-pill-red"><%= unread %></span><% } %></a>
-      <a href="/profile/motion/" data-nav><span class="nav-ico">✧</span><span class="nav-txt">Animated Profile</span></a>
-      <a href="/password/" data-nav><span class="nav-ico">⚙</span><span class="nav-txt">Password &amp; Security</span></a>
+    <% if (user.role === 'CUSTOMER') { %>
+    <div class="sidebar-gold-divider" aria-hidden="true">
+      <svg viewBox="0 0 200 14" width="100%" height="14" fill="none">
+        <line x1="0" y1="7" x2="84" y2="7" stroke="#d4b26a" stroke-width="1" stroke-opacity="0.75"/>
+        <path d="M88 7c3-4 7-4 10 0l2-3 2 3c3-4 7-4 10 0-3 4-7 4-10 0l-2 3-2-3c-3 4-7 4-10 0Z" stroke="#d4b26a" stroke-width="1.2" fill="none"/>
+        <line x1="116" y1="7" x2="200" y2="7" stroke="#d4b26a" stroke-width="1" stroke-opacity="0.75"/>
+      </svg>
+    </div>
     <% } %>
-    </nav>
-
-    <div class="sidebar-footer">
-      <a href="/profile/motion/" class="sidebar-profile-card anim-<%= profilePreset %>" title="Customize animated profile">
-        <span class="profile-avatar-wrap anim-<%= profilePreset %>">
-          <% if (user.animation_url && /\.(mp4|webm)$/i.test(user.animation_url)) { %>
-            <video class="profile-avatar-media" src="<%= user.animation_url %>" autoplay loop muted playsinline></video>
-          <% } else if (user.animation_url || user.avatar_url) { %>
-            <img class="profile-avatar-media" src="<%= user.animation_url || user.avatar_url %>" alt="<%= user.full_name %>">
-          <% } else { %>
-            <span class="profile-avatar-initials"><%= initials(user.full_name) %></span>
+    <nav aria-label="Workspace navigation" id="<%= user.role === 'CUSTOMER' ? 'portal-nav' : 'pms-nav' %>">
+      <% if (user.role === 'CUSTOMER') { %>
+        <% const reqPath = typeof currentPath === 'string' ? currentPath : ''; %>
+        <% const qs = typeof queryString === 'string' ? queryString : ''; %>
+        <% const onRoomService = reqPath.startsWith('/operations/restaurant') && qs.includes('tab=room-service'); %>
+        <% for (const [url, label, iconName] of customerLinks) { %>
+          <%
+            const isActive = url.includes('tab=room-service')
+              ? onRoomService
+              : url === '/operations/restaurant/'
+                ? (reqPath.startsWith('/operations/restaurant') && !onRoomService)
+                : url === '/account/profile/'
+                  ? ['/account/profile/', '/password/', '/profile/motion/'].some((p) => reqPath.startsWith(p))
+                  : url === '/account/'
+                    ? (reqPath === '/account/' || reqPath === '/account')
+                    : !url.includes('?') && !url.includes('#') && (reqPath === url || reqPath.startsWith(url));
+          %>
+          <a href="<%= url %>" data-nav<%- isActive ? ' class="is-current" aria-current="page"' : '' %>>
+            <%- customerIcons[iconName] || '' %>
+            <span class="nav-txt"><%= label %></span>
+            <% if (url === '/notifications/' && unread) { %><span class="unread-count"><%= unread %><span class="visually-hidden"> unread</span></span><% } %>
+          </a>
+        <% } %>
+      <% } else { %>
+        <% for (const group of groups) { %>
+          <% for (const [url, label] of group.links) { %>
+            <% const path = String(currentPath || '');
+               const taskScope = new URLSearchParams(typeof queryString === 'string' ? queryString : '').get('scope');
+               const currentModule = path === '/panel/' || path === '/staff/' ? 'Dashboard'
+                 : /\/(?:panel|staff)\/bookings(?:\/|$)/.test(path) ? 'Reservations'
+                 : path.startsWith('/staff/front-desk') ? 'Front Desk'
+                 : path.startsWith('/staff/rooms') || path.startsWith('/operations/inventory') || /\/panel\/data\/(rooms|room-types|room-images|amenities)/.test(path) ? 'Rooms & Inventory'
+                 : path.startsWith('/staff/guests') || path.startsWith('/panel/customers') ? 'Guests'
+                 : path.startsWith('/staff/my-tasks') || (path.startsWith('/staff/tasks') && taskScope === 'mine') ? 'My Tasks'
+                 : path.startsWith('/staff/tasks') || path.startsWith('/staff/housekeeping') || path.startsWith('/staff/maintenance') ? 'Housekeeping & Maintenance'
+                 : path.startsWith('/operations/restaurant') ? 'Restaurant & Kitchen'
+                 : path.startsWith('/operations/banquet') || path.startsWith('/operations/event') ? 'Banquets & Events'
+                 : path.startsWith('/staff/services') || path.startsWith('/panel/data/services') ? 'Service Requests'
+                 : path.startsWith('/staff/complaints') || path.startsWith('/staff/tickets') || path.startsWith('/panel/feedback') ? 'Complaints & Support'
+                 : path.startsWith('/finance/') || /\/(panel|staff)\/payments/.test(path) ? 'Billing & Finance'
+                 : path.startsWith('/panel/staff/manage') ? 'Staff Management'
+                 : path.startsWith('/panel/staff') || path.startsWith('/panel/access') ? 'Employees & HR'
+                 : path.startsWith('/operations/workforce') ? 'Shifts & Leave'
+                 : path.startsWith('/panel/reports') ? 'Reports'
+                 : path.startsWith('/panel/website') ? 'Website Management'
+                 : path.startsWith('/panel/settings') || path.startsWith('/profile/') || path.startsWith('/password/') ? 'Settings' : '';
+               const activeModule = currentModule === label;
+            %>
+            <a href="<%= url %>" data-pms-nav title="<%= label %>"<%- activeModule ? ' class="is-current" aria-current="page"' : '' %>>
+              <span class="d-inline-flex align-items-center gap-2 min-w-0">
+                <%- staffIcons[label] || staffIcons._default %>
+                <span class="nav-txt text-truncate"><%= label %></span>
+              </span>
+            </a>
           <% } %>
-          <span class="profile-online-dot"></span>
-        </span>
-        <span class="sidebar-profile-meta">
-          <strong><%= user.full_name %></strong>
-          <small><%= displayLabel(user.role) %> · Animated</small>
-        </span>
-      </a>
-      <form method="post" action="/logout/">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <button type="submit" class="sidebar-signout" title="Sign out">Sign Out ↪</button>
-      </form>
+        <% } %>
+      <% } %>
+    </nav>
+    <div class="sidebar-footer">
+      <% if (user.role === 'CUSTOMER') { %>
+        <div class="d-flex align-items-center justify-content-between gap-2 w-100">
+          <div class="sidebar-person min-w-0 flex-grow-1">
+            <span class="avatar-circle"><%= initials(user.full_name) %></span>
+            <div class="min-w-0">
+              <strong class="text-truncate d-block text-white"><%= user.full_name %></strong>
+              <small class="d-block text-white-50"><%= displayLabel(user.role) %></small>
+            </div>
+          </div>
+          <form method="post" action="/logout/" class="flex-shrink-0 ms-auto m-0">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="sidebar-logout-icon d-inline-flex align-items-center justify-content-center" title="Logout" aria-label="Logout">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+          </form>
+        </div>
+      <% } else { %>
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="sidebar-person min-w-0">
+            <span class="avatar-circle"><%= initials(user.full_name) %></span>
+            <div class="min-w-0">
+              <strong class="text-truncate d-block"><%= user.full_name %></strong>
+              <small class="text-truncate d-block"><%= user.staffProfile ? displayLabel(user.staffProfile.department) : displayLabel(user.role) %></small>
+            </div>
+          </div>
+          <form method="post" action="/logout/" class="flex-shrink-0 m-0">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="sidebar-logout-icon d-inline-flex align-items-center justify-content-center border-0 bg-transparent text-white-50 p-1" title="Sign out" aria-label="Sign out">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+          </form>
+        </div>
+      <% } %>
     </div>
   </aside>
-
-  <main class="panel-main">
-    <div class="portal-utility-bar">
-      <div class="portal-shortcut-box">
-        <span class="utility-ico">⌕</span>
-        <input type="search" id="sidebar-shortcut-input" class="portal-shortcut-input" placeholder="Search shortcut (Ctrl+K)" aria-label="Search shortcut">
-      </div>
-      <div class="portal-utility-actions">
-        <form class="portal-global-search" method="get" action="<%= searchAction %>">
-          <span class="utility-ico">⌕</span>
-          <input type="search" name="q" placeholder="Search for guests, rooms, transactions..." aria-label="Global search">
-        </form>
-        <a href="/" class="utility-icon-btn" title="Public hotel website" aria-label="Public website">🌐</a>
-        <a href="/notifications/" class="utility-icon-btn" title="Notifications" aria-label="Notifications">
-          🔔<% if (unread) { %><span class="utility-badge"><%= unread %></span><% } %>
-        </a>
-        <a href="<%= user.role === 'ADMIN' ? '/panel/settings/' : '/profile/motion/' %>" class="utility-icon-btn" title="Settings &amp; Profile" aria-label="Settings">⚙</a>
-      </div>
-    </div>
-<% } else { %>
-<nav class="navbar navbar-expand-xl navbar-dark bg-navy sticky-top">
-  <div class="container">
-    <a class="navbar-brand brand" href="/"><img src="/img/logo-mark.png" alt=""><%= site.hotel_name %></a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-label="Menu"><span class="navbar-toggler-icon"></span></button>
-    <div class="collapse navbar-collapse" id="nav">
-      <ul class="navbar-nav me-auto">
-        <li><a class="nav-link" href="/rooms/">Rooms</a></li>
-        <li><a class="nav-link" href="/dining/">Dining</a></li>
-        <li><a class="nav-link" href="/banquets/">Banquets</a></li>
-        <li><a class="nav-link" href="/facilities/">Facilities</a></li>
-        <li><a class="nav-link" href="/gallery/">Gallery</a></li>
-        <li><a class="nav-link" href="/reviews/">Reviews</a></li>
-        <li><a class="nav-link" href="/faq/">FAQ</a></li>
-        <li><a class="nav-link" href="/contact/">Contact</a></li>
-      </ul>
-      <div class="d-flex flex-wrap gap-2">
-        <a class="btn btn-gold btn-sm" href="/search/">Book a Room</a>
-        <% if (user) { %>
-          <% if (user.role === "CUSTOMER") { %><a class="btn btn-outline-light btn-sm" href="/account/">My account</a>
-          <% } else if (user.role === "ADMIN") { %><a class="btn btn-outline-light btn-sm" href="/panel/">Admin panel</a>
-          <% } else { %><a class="btn btn-outline-light btn-sm" href="/staff/">Staff panel</a><% } %>
-          <form method="post" action="/logout/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-link btn-sm text-white">Sign out</button></form>
+  <div class="panel-content">
+    <header class="portal-utility-bar">
+      <div class="portal-utility-left">
+        <button type="button" class="mobile-menu-toggle" id="<%= user.role === 'CUSTOMER' ? 'sidebar-collapse-btn' : 'pms-sidebar-toggle' %>" aria-controls="<%= user.role === 'CUSTOMER' ? 'portal-sidebar' : 'pms-sidebar' %>" aria-expanded="false" aria-label="Toggle navigation">&#9776;<span class="visually-hidden">Menu</span></button>
+        <% if (user.role === 'CUSTOMER') { %>
+          <span class="portal-property-name"><%= title %></span>
         <% } else { %>
-          <a class="btn btn-outline-light btn-sm" href="/login/">Sign in</a>
-          <a class="btn btn-link btn-sm text-white" href="/register/">Register</a>
+          <div class="dropdown">
+            <button type="button" class="btn btn-sm border-0 bg-transparent p-0 d-inline-flex align-items-center gap-1 fw-semibold text-dark dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+              <span><%= site.hotel_name %> <%= site.city || 'Udaipur' %></span>
+            </button>
+            <ul class="dropdown-menu">
+              <li><a class="dropdown-item" href="<%= portalHome %>">Dashboard</a></li>
+              <li><a class="dropdown-item" href="/">Public Website</a></li>
+              <li><a class="dropdown-item" href="<%= user.role === 'ADMIN' ? '/panel/settings/' : '/profile/motion/' %>"><%= user.role === 'ADMIN' ? 'Hotel Settings' : 'Preferences' %></a></li>
+            </ul>
+          </div>
         <% } %>
       </div>
-    </div>
-  </div>
-</nav>
-<% if (typeof isHome !== 'undefined' && isHome) { %>
-<header class="hero<%= typeof banner !== 'undefined' && banner ? ' has-hero-image' : '' %>">
-  <% if (typeof banner !== 'undefined' && banner) { %><div class="hero-backdrop" aria-hidden="true"><img src="<%= mediaUrl(banner.image) %>" alt=""></div><% } %>
-  <div class="container hero-content">
-    <p class="hero-kicker"><%= site.city %><% if (site.city && site.state) { %>, <% } %><%= site.state %></p>
-    <h1><%= site.hotel_name %></h1>
-    <p class="lead"><%= site.tagline %></p>
-    <a class="btn btn-gold hero-book" href="/search/">Explore availability <span aria-hidden="true">&rarr;</span></a>
+      <div class="portal-utility-actions">
+        <form id="global-search-form" class="portal-global-search d-flex align-items-center position-relative" method="get" action="<%= user.role === 'CUSTOMER' ? '/account/bookings/' : user.role === 'ADMIN' ? '/panel/bookings/' : '/staff/bookings/' %>">
+          <svg class="portal-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="global-search-input" class="form-control form-control-sm" type="search" name="q" autocomplete="off" placeholder="<%= user.role === 'CUSTOMER' ? 'Search your reservations, rooms...' : 'Search reservations, guests, rooms...' %>" aria-label="<%= user.role === 'CUSTOMER' ? 'Search your reservations' : 'Search reservations, guests, rooms' %>" aria-autocomplete="list" aria-controls="global-search-dropdown" aria-expanded="false">
+          <div id="global-search-dropdown" class="global-search-dropdown" hidden role="listbox" aria-label="Search results"></div>
+        </form>
+        <a href="/notifications/" class="utility-bell" aria-label="Notifications">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <% if (unread) { %><span class="unread-dot"><%= unread %></span><% } %>
+        </a>
+        <% if (user.role === 'CUSTOMER') { %>
+        <div class="dropdown">
+          <button type="button" class="btn btn-sm p-0 border-0 bg-transparent portal-user-chip d-flex align-items-center gap-2" data-bs-toggle="dropdown" aria-expanded="false">
+            <span class="avatar-circle"><%= initials(user.full_name) %></span>
+            <span class="portal-user-meta text-start">
+              <strong><%= user.full_name %></strong>
+            </span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+            <li><a class="dropdown-item" href="/account/profile/">My Profile</a></li>
+            <li><a class="dropdown-item" href="/password/">Change Password</a></li>
+            <li><a class="dropdown-item" href="/profile/motion/">Account Settings</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li>
+              <form method="post" action="/logout/" class="m-0">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="dropdown-item text-danger">Sign Out</button>
+              </form>
+            </li>
+          </ul>
+        </div>
+        <% } else { %>
+        <div class="dropdown">
+          <button type="button" class="btn btn-sm p-0 border-0 bg-transparent portal-user-chip d-flex align-items-center gap-2" data-bs-toggle="dropdown" aria-expanded="false">
+            <span class="avatar-circle"><%= initials(user.full_name) %></span>
+            <span class="portal-user-meta text-start">
+              <strong><%= user.full_name %></strong>
+              <small><%= user.staffProfile ? displayLabel(user.staffProfile.department) : displayLabel(user.role) %></small>
+            </span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+            <li><a class="dropdown-item" href="/profile/motion/">Preferences</a></li>
+            <li><a class="dropdown-item" href="/password/">Change Password</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li>
+              <form method="post" action="/logout/" class="m-0">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="dropdown-item text-danger">Sign Out</button>
+              </form>
+            </li>
+          </ul>
+        </div>
+        <% } %>
+      </div>
+    </header>
+    <main class="panel-main" id="main-content" tabindex="-1">
+<% } else if (isAuthPage) { %>
+<header class="auth-header border-bottom bg-white">
+  <div class="container py-3 d-flex align-items-center justify-content-between gap-3">
+    <a class="brand text-decoration-none d-inline-flex align-items-center gap-2" href="/">
+      <img src="/img/logo-mark.png" alt="" width="32" height="32">
+      <span><%= site.hotel_name %></span>
+    </a>
+    <a class="btn btn-sm btn-outline-secondary" href="/">Back to website</a>
   </div>
 </header>
-<div class="container"><%- include('../partials/searchForm', { form: searchForm }) %></div>
+<% if (typeof demoMode !== 'undefined' && demoMode) { %><div class="preview-notice" role="status">Database offline. Configure DATABASE_URL or LOCAL_DATABASE_PATH to enable live transactions.</div><% } %>
+<main class="container py-4 py-md-5" id="main-content" tabindex="-1">
+<% } else { %>
+<header class="hotel-masthead">
+  <nav class="navbar navbar-expand-xl bg-navy" aria-label="Main navigation">
+    <div class="container-fluid px-3 px-lg-4 px-xxl-5">
+      <a class="navbar-brand brand" href="/"><img src="<%= cmsGeneral.logo_url || '/img/logo-mark.png' %>" alt=""><span><%= brandName %></span></a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation"><span aria-hidden="true">&#9776;</span></button>
+      <div class="collapse navbar-collapse" id="nav">
+        <ul class="navbar-nav mx-auto">
+          <li><a class="nav-link" href="/" <%- currentPath === '/' ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_home_label || 'Home' %></a></li>
+          <li><a class="nav-link" href="/rooms/" <%- currentPath.startsWith('/rooms') ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_rooms_label || 'Rooms & Suites' %></a></li>
+          <li><a class="nav-link" href="/dining/" <%- currentPath.startsWith('/dining') ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_dining_label || 'Dining' %></a></li>
+          <li><a class="nav-link" href="/banquets/" <%- currentPath.startsWith('/banquets') ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_events_label || 'Events' %></a></li>
+          <li><a class="nav-link" href="/facilities/" <%- currentPath.startsWith('/facilities') ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_amenities_label || 'Amenities' %></a></li>
+          <li><a class="nav-link" href="/gallery/" <%- currentPath.startsWith('/gallery') ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_gallery_label || 'Gallery' %></a></li>
+          <li><a class="nav-link" href="/about/" <%- currentPath.startsWith('/about') ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_about_label || 'About' %></a></li>
+          <li><a class="nav-link" href="/contact/" <%- currentPath.startsWith('/contact') ? 'aria-current="page"' : '' %>><%= cmsHeaderFooter.nav_contact_label || 'Contact' %></a></li>
+        </ul>
+        <div class="nav-account-actions">
+          <% const showHeaderStaffLogin = !user && (cmsHeaderFooter.show_header_employee_login === true || cmsHeaderFooter.show_header_employee_login === '1' || cmsHeaderFooter.show_header_staff_login === true || cmsHeaderFooter.show_header_staff_login === '1'); %>
+          <% if (showHeaderStaffLogin) { %><a class="account-link" href="/staff/login/"><%= cmsHeaderFooter.employee_login_label || 'Staff Login' %></a><% } %>
+          <% if (user) { %><a class="account-link" href="<%= user.role === 'CUSTOMER' ? '/account/' : user.role === 'ADMIN' ? '/panel/' : '/staff/' %>">My Account</a><% } else { %><a class="account-link" href="/login/" <%- currentPath.startsWith('/login') ? 'aria-current="page"' : '' %>>Login</a><% } %>
+          <a class="btn btn-primary" href="/search/"><%= cmsHeaderFooter.book_now_label || 'Book Now' %></a>
+        </div>
+      </div>
+    </div>
+  </nav>
+</header>
+<% if (typeof isCmsPreview !== 'undefined' && isCmsPreview) { %><div class="preview-notice" role="status">Previewing unpublished CMS draft &mdash; <a href="/panel/website/" class="text-decoration-underline">Return to Website Management</a></div><% } %>
+<% if (typeof demoMode !== 'undefined' && demoMode) { %><div class="preview-notice" role="status">Database offline. Configure DATABASE_URL or LOCAL_DATABASE_PATH to enable live transactions.</div><% } %>
+<% if (typeof isHome !== 'undefined' && isHome) { %>
+<section class="hero has-hero-image" aria-label="Hotel overview">
+  <% const configuredHero = typeof banner !== 'undefined' && banner ? mediaUrl(banner.image || banner.image_path) : ''; %>
+  <% const heroImage = '/img/hero-banner.jpg'; %>
+  <div class="hero-backdrop" aria-hidden="true"><img src="<%= heroImage %>" alt="" fetchpriority="high" decoding="async"></div>
+  <div class="container hero-content visually-hidden">
+    <h1><%= site.hotel_name %></h1>
+    <p class="hero-subtitle"><%= site.tagline || 'Luxury accommodation, dining, and event spaces.' %></p>
+  </div>
+</section>
+<div class="container home-search"><%- include('../partials/searchForm', { form: searchForm }) %></div>
 <% } %>
-<main class="container py-4">
+<main class="container py-4" id="main-content" tabindex="-1">
+<% if (!(typeof isHome !== 'undefined' && isHome)) { %><nav class="page-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page"><%= title %></span></nav><% } %>
 <% } %>
 <%- include('../partials/messages') %>

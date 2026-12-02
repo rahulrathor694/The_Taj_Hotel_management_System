@@ -67,12 +67,12 @@ describe("Pricing and GST slabs", () => {
 
 describe("Cancellation", () => {
   it("is free before the 48-hour window", () => {
-    const now = new Date(2027, 2, 1, 14, 0, 0);
+    const now = new Date("2027-03-01T14:00:00+05:30");
     assert.equal(rules.cancellationFee(4200, WED, now), 0);
   });
 
   it("charges fee inside the 48-hour window", () => {
-    const now = new Date(2027, 2, 1, 14, 1, 0);
+    const now = new Date("2027-03-01T14:01:00+05:30");
     assert.equal(rules.cancellationFee(4200, WED, now), 2100);
   });
 });

@@ -1,4 +1,85 @@
 <%- include('../layouts/top') %>
-<header class="page-intro"><div><p class="page-eyebrow">Guest services</p><h1>Contact &amp; location</h1><p>Get in touch with the hotel team.</p></div></header>
-<div class="row g-4 align-items-start"><section class="col-lg-4"><div class="card contact-card"><div class="card-body"><h2 class="h3">The hotel</h2><address><%= site.address %><br><%= site.city %>, <%= site.state %> <%= site.pin_code %></address><dl class="contact-details"><div><dt>Phone</dt><dd><a href="tel:<%= site.phone %>"><%= site.phone %></a></dd></div><div><dt>Email</dt><dd><a href="mailto:<%= site.email %>"><%= site.email %></a></dd></div></dl><p class="text-muted small">The location is illustrative; the hotel is fictional.</p><a class="btn btn-gold" href="/account/support/">Contact support</a></div></div></section><div class="col-lg-8"><iframe class="map" title="Illustrative hotel location map" loading="lazy" src="<%= mapUrl %>"></iframe></div></div>
+<%
+const cmsData = (typeof cms !== 'undefined' && cms) ? cms : {};
+const preview = Boolean(typeof isCmsPreview !== 'undefined' && isCmsPreview);
+const c = (preview && cmsData.contact && cmsData.contact.draft) ? { ...cmsData.contact, ...cmsData.contact.draft } : (cmsData.contact || {});
+
+const generalEmail = c.general_email || c.email || site.email;
+const supportEmail = c.support_email || '';
+const reservationEmail = c.reservation_email || c.reservations_email || '';
+const diningEmail = c.dining_email || '';
+const eventsEmail = c.events_email || c.banquets_email || '';
+const billingEmail = c.billing_email || '';
+
+const primaryPhone = c.phone || c.primary_phone || site.phone;
+const secondaryPhone = c.secondary_phone || '';
+const whatsapp = c.whatsapp || '';
+const supportHours = c.support_hours || '';
+const emergencyContact = c.emergency_contact || '';
+
+const socialRaw = (c.social_links && typeof c.social_links === 'object') ? c.social_links : {};
+const socials = [
+  { label: 'Instagram', url: socialRaw.instagram || c.instagram || '' },
+  { label: 'Facebook', url: socialRaw.facebook || c.facebook || '' },
+  { label: 'X / Twitter', url: socialRaw.twitter || c.twitter || '' },
+  { label: 'LinkedIn', url: socialRaw.linkedin || c.linkedin || '' },
+  { label: 'YouTube', url: socialRaw.youtube || c.youtube || '' },
+].filter((s) => s.url);
+
+const contactHeading = c.heading || 'Contact & Location';
+const contactSubtitle = c.subheading || 'Reach our front desk and reservations team.';
+const contactAddress = c.address || site.address;
+%>
+<header class="page-intro">
+  <div>
+    <h1><%= contactHeading %></h1>
+    <p><%= contactSubtitle %></p>
+  </div>
+</header>
+
+<div class="row g-4 align-items-start">
+  <section class="col-lg-5">
+    <div class="card contact-card">
+      <div class="card-body">
+        <h2 class="h3"><%= site.hotel_name %></h2>
+        <address><%= contactAddress %><br><%= site.city %>, <%= site.state %> <%= site.pin_code %></address>
+        <dl class="contact-details">
+          <% if (primaryPhone) { %><div><dt>Phone</dt><dd><a href="tel:<%= primaryPhone %>"><%= primaryPhone %></a></dd></div><% } %>
+          <% if (secondaryPhone) { %><div><dt>Secondary Phone</dt><dd><a href="tel:<%= secondaryPhone %>"><%= secondaryPhone %></a></dd></div><% } %>
+          <% if (whatsapp) { %><div><dt>WhatsApp</dt><dd><%= whatsapp %></dd></div><% } %>
+          <% if (generalEmail) { %><div><dt>General Email</dt><dd><a href="mailto:<%= generalEmail %>"><%= generalEmail %></a></dd></div><% } %>
+          <% if (supportEmail) { %><div><dt>Guest Support</dt><dd><a href="mailto:<%= supportEmail %>"><%= supportEmail %></a></dd></div><% } %>
+          <% if (reservationEmail) { %><div><dt>Reservations</dt><dd><a href="mailto:<%= reservationEmail %>"><%= reservationEmail %></a></dd></div><% } %>
+          <% if (diningEmail) { %><div><dt>Dining</dt><dd><a href="mailto:<%= diningEmail %>"><%= diningEmail %></a></dd></div><% } %>
+          <% if (eventsEmail) { %><div><dt>Events &amp; Banquets</dt><dd><a href="mailto:<%= eventsEmail %>"><%= eventsEmail %></a></dd></div><% } %>
+          <% if (billingEmail) { %><div><dt>Billing &amp; Accounts</dt><dd><a href="mailto:<%= billingEmail %>"><%= billingEmail %></a></dd></div><% } %>
+          <% if (supportHours) { %><div><dt>Support Hours</dt><dd><%= supportHours %></dd></div><% } %>
+          <% if (emergencyContact) { %><div><dt>Emergency Contact</dt><dd><%= emergencyContact %></dd></div><% } %>
+        </dl>
+        <% if (socials.length) { %>
+          <div class="mb-3">
+            <div class="small text-muted mb-1">Connect with us</div>
+            <div class="d-flex flex-wrap gap-2">
+              <% for (const s of socials) { %>
+                <a class="btn btn-sm btn-outline-secondary" href="<%= s.url %>" target="_blank" rel="noopener noreferrer"><%= s.label %></a>
+              <% } %>
+            </div>
+          </div>
+        <% } %>
+        <p class="text-muted small">Please contact the front desk in advance for arrival directions or accessibility assistance.</p>
+        <a class="btn btn-primary" href="/account/support/">Contact Guest Support</a>
+      </div>
+    </div>
+  </section>
+  <div class="col-lg-7">
+    <% if (mapUrl) { %>
+      <iframe class="map" title="Hotel location map" loading="lazy" src="<%= mapUrl %>"></iframe>
+    <% } else { %>
+      <div class="empty-state">
+        <h2 class="h3">Location &amp; Directions</h2>
+        <p>Please contact our front desk for arrival directions.</p>
+      </div>
+    <% } %>
+  </div>
+</div>
 <%- include('../layouts/bottom') %>

@@ -1,36 +1,44 @@
 <% for (const field of fields) { %>
+  <% if (field.type === 'hidden') { %><input type="hidden" name="<%= field.name %>" value="<%= field.value %>"><% continue; } %>
+  <% const hasError = Boolean(field.errors && field.errors.length); %>
+  <% const invalidClass = hasError ? ' is-invalid' : ''; %>
   <div class="mb-3">
     <% if (field.type === 'checkbox') { %>
       <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="<%= field.id %>" name="<%= field.name %>" value="1" <%= field.value ? 'checked' : '' %>>
-        <label class="form-check-label fw-semibold" for="<%= field.id %>"><%= field.label %></label>
+        <input class="form-check-input<%= invalidClass %>" type="checkbox" id="<%= field.id %>" name="<%= field.name %>" value="1" <%= field.value ? 'checked' : '' %> <%= field.required ? 'required' : '' %>>
+        <label class="form-check-label fw-semibold" for="<%= field.id %>"><%= field.label %><% if (field.required) { %><span class="text-danger ms-1" aria-hidden="true">*</span><% } %></label>
       </div>
     <% } else if (field.type === 'checkboxes') { %>
-      <label class="form-label fw-semibold d-block"><%= field.label %></label>
+      <label class="form-label fw-semibold d-block"><%= field.label %><% if (field.required) { %><span class="text-danger ms-1" aria-hidden="true">*</span><% } %></label>
       <% const selected = Array.isArray(field.value) ? field.value.map(String) : []; %>
       <% for (const opt of (field.options || [])) { %>
         <div class="form-check">
-          <input class="form-check-input" type="checkbox" id="<%= field.id %>_<%= opt.value %>" name="<%= field.name %>" value="<%= opt.value %>" <%= selected.includes(String(opt.value)) ? 'checked' : '' %>>
+          <input class="form-check-input<%= invalidClass %>" type="checkbox" id="<%= field.id %>_<%= opt.value %>" name="<%= field.name %>" value="<%= opt.value %>" <%= selected.includes(String(opt.value)) ? 'checked' : '' %>>
           <label class="form-check-label" for="<%= field.id %>_<%= opt.value %>"><%= opt.label %></label>
         </div>
       <% } %>
     <% } else { %>
-      <label class="form-label fw-semibold" for="<%= field.id %>"><%= field.label %></label>
+      <label class="form-label fw-semibold" for="<%= field.id %>"><%= field.label %><% if (field.required) { %><span class="text-danger ms-1" aria-hidden="true">*</span><% } %></label>
       <% if (field.type === 'select') { %>
-        <select class="form-select" id="<%= field.id %>" name="<%= field.name %>" <%= field.required ? 'required' : '' %>>
+        <select class="form-select<%= invalidClass %>" id="<%= field.id %>" name="<%= field.name %>" <%= field.required ? 'required' : '' %>>
           <% for (const opt of (field.options || [])) { %>
             <option value="<%= opt.value %>" <%= String(field.value) === String(opt.value) ? 'selected' : '' %>><%= opt.label %></option>
           <% } %>
         </select>
       <% } else if (field.type === 'textarea') { %>
-        <textarea class="form-control" id="<%= field.id %>" name="<%= field.name %>" rows="<%= field.rows || 3 %>" <%= field.maxLength ? `maxlength=${field.maxLength}` : '' %> <%= field.required ? 'required' : '' %>><%= field.value %></textarea>
+        <textarea class="form-control<%= invalidClass %>" id="<%= field.id %>" name="<%= field.name %>" rows="<%= field.rows || 3 %>" <%= field.maxLength ? `maxlength=${field.maxLength}` : '' %> <%= field.required ? 'required' : '' %>><%= field.value %></textarea>
       <% } else if (field.type === 'file') { %>
-        <input class="form-control" type="file" id="<%= field.id %>" name="<%= field.name %>" accept="<%= field.accept || 'image/*' %>">
+        <input class="form-control<%= invalidClass %>" type="file" id="<%= field.id %>" name="<%= field.name %>" accept="<%= field.accept || 'image/*' %>" <%= field.required ? 'required' : '' %>>
         <% if (field.value && typeof field.value === 'string') { %>
           <div class="form-text">Current: <%= field.value %></div>
         <% } %>
+      <% } else if (field.type === 'password') { %>
+        <div class="input-group password-field">
+          <input class="form-control<%= invalidClass %>" type="password" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %> <%= field.step !== undefined ? `step=${field.step}` : '' %> <%= field.maxLength ? `maxlength=${field.maxLength}` : '' %> <%= field.required ? 'required' : '' %>>
+          <button type="button" class="btn btn-outline-secondary password-toggle" aria-label="Show password">Show</button>
+        </div>
       <% } else { %>
-        <input class="form-control" type="<%= field.type || 'text' %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %> <%= field.step !== undefined ? `step=${field.step}` : '' %> <%= field.maxLength ? `maxlength=${field.maxLength}` : '' %> <%= field.required ? 'required' : '' %>>
+        <input class="form-control<%= invalidClass %>" type="<%= field.type || 'text' %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %> <%= field.step !== undefined ? `step=${field.step}` : '' %> <%= field.maxLength ? `maxlength=${field.maxLength}` : '' %> <%= field.required ? 'required' : '' %>>
       <% } %>
     <% } %>
     <% if (field.helpText) { %><div class="form-text"><%= field.helpText %></div><% } %>

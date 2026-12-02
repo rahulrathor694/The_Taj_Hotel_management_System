@@ -1,0 +1,344 @@
+<%- include('../layouts/top') %>
+<%
+  const kpi = (typeof kpis !== 'undefined' && kpis) ? kpis : ((typeof wfKpis !== 'undefined' && wfKpis) ? wfKpis : { scheduledToday: 0, onDuty: 0, onLeave: 0, pendingRequests: 0 });
+  const deptList = (typeof departments !== 'undefined' && Array.isArray(departments)) ? departments : [];
+  const activeDate = (typeof selectedDate !== 'undefined' && selectedDate) ? selectedDate : '';
+  const activeDept = (typeof selectedDept !== 'undefined' && selectedDept) ? selectedDept : '';
+  const nowMs = Date.now();
+  const shiftStatusMeta = (sh) => {
+    const startMs = new Date(sh.starts_at).getTime();
+    const endMs = new Date(sh.ends_at).getTime();
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs)) {
+      if (nowMs >= startMs && nowMs <= endMs) return { label: 'Active', cls: 'success' };
+      if (nowMs > endMs) return { label: 'Completed', cls: 'secondary' };
+    }
+    return { label: 'Scheduled', cls: 'primary' };
+  };
+%>
+
+<header class="page-intro d-flex flex-wrap justify-content-between align-items-start gap-3">
+  <div>
+    <h1>Shifts &amp; Leave</h1>
+    <p class="text-muted mb-0">Manage employee shifts, attendance and leave. Times use India Standard Time.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <% if (manager) { %>
+      <button type="button" class="btn btn-primary" data-drawer-open="wf-shift-modal">+ Assign Shift</button>
+    <% } %>
+    <% if (user.role === 'STAFF') { %>
+      <button type="button" class="btn btn-outline-dark" data-drawer-open="wf-leave-modal">Request Leave</button>
+    <% } %>
+  </div>
+</header>
+
+<section class="pms-metrics" aria-label="Workforce summary">
+  <article class="surface p-3">
+    <div class="mgr-kpi-body">
+      <div class="text-muted">Scheduled Today</div>
+      <div class="h3 mb-0 mt-1"><%= kpi.scheduledToday %></div>
+      <div class="mgr-kpi-sub">Active shifts covering today</div>
+    </div>
+    
+  </article>
+  <article class="surface p-3">
+    <div class="mgr-kpi-body">
+      <div class="text-muted">On Duty</div>
+      <div class="h3 mb-0 mt-1"><%= kpi.onDuty %></div>
+      <div class="mgr-kpi-sub">Currently clocked in</div>
+    </div>
+    
+  </article>
+  <article class="surface p-3">
+    <div class="mgr-kpi-body">
+      <div class="text-muted">On Leave</div>
+      <div class="h3 mb-0 mt-1"><%= kpi.onLeave %></div>
+      <div class="mgr-kpi-sub">Approved leave today</div>
+    </div>
+    
+  </article>
+  <article class="surface p-3">
+    <div class="mgr-kpi-body">
+      <div class="text-muted">Pending Requests</div>
+      <div class="h3 mb-0 mt-1"><%= kpi.pendingRequests %></div>
+      <div class="mgr-kpi-sub">Awaiting manager decision</div>
+    </div>
+    
+  </article>
+<article class="surface p-3"><span class="text-muted">Absent</span><strong class="h3 d-block mb-0 mt-1"><%= kpi.absent||0 %></strong></article></section>
+
+<div data-tabs><nav class="surface mb-3 pms-tabs nav nav-tabs" role="tablist" aria-label="Workforce sections">
+  <button type="button" role="tab" aria-selected="true" class="nav-link active" data-tab-target="workforce-shifts">Shift Schedule</button>
+  <button type="button" role="tab" aria-selected="false" class="nav-link " data-tab-target="workforce-attendance">Attendance</button>
+  <button type="button" role="tab" aria-selected="false" class="nav-link " data-tab-target="workforce-leave">Leave Requests<% if (kpi.pendingRequests > 0) { %> (<%= kpi.pendingRequests %>)<% } %></button>
+  <button type="button" role="tab" aria-selected="false" class="nav-link " data-tab-target="workforce-payroll">Payroll &amp; Payslips</button>
+<button type="button" class="nav-link" role="tab" aria-selected="false" data-tab-target="workforce-calendar">Shift Calendar</button></nav>
+
+<section class="surface p-0" data-tab-panel id="workforce-shifts" role="tabpanel">
+  <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h2 class="h5 mb-0">Shift Schedule</h2>
+    <form method="get" class="d-flex flex-wrap align-items-center gap-2">
+      <input type="date" class="form-control form-control-sm" style="width:auto" name="date" aria-label="Filter by shift date" value="<%= activeDate %>">
+      <select class="form-select form-select-sm" style="width:auto;min-width:160px" name="department" aria-label="Filter by department">
+        <option value="">All Departments</option>
+        <% for (const dept of deptList) { %>
+          <option value="<%= dept %>" <%= activeDept === dept ? 'selected' : '' %>><%= displayLabel(dept) %></option>
+        <% } %>
+      </select>
+      <select class="form-select form-select-sm" style="width:auto" name="view" aria-label="Daily or weekly schedule"><option value="day" <%= selectedView==='day'?'selected':'' %>>Daily</option><option value="week" <%= selectedView==='week'?'selected':'' %>>Weekly</option></select><button type="submit" class="btn btn-primary btn-sm">Apply</button>
+      <% if (activeDate || activeDept) { %>
+        <a href="/operations/workforce/" class="btn btn-outline-secondary btn-sm">Reset</a>
+      <% } %>
+    </form>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Employee</th>
+          <th>Department</th>
+          <th>Shift</th>
+          <th>Status</th>
+          <th>Note</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!shifts.length) { %>
+          <tr>
+            <td colspan="6" class="pms-empty">
+              <strong>No shifts scheduled</strong>
+              <span>No shifts match the current filter criteria.</span>
+            </td>
+          </tr>
+        <% } %>
+        <% for (const shift of shifts) { const st = shiftStatusMeta(shift); %>
+          <tr>
+            <td><strong><%= shift.full_name %></strong></td>
+            <td><%= displayLabel(shift.department) %></td>
+            <td><%= formatDateTime(shift.starts_at) %> &ndash; <%= formatDateTime(shift.ends_at) %></td>
+            <td><span class="badge text-bg-<%= st.cls %>"><%= st.label %></span></td>
+            <td><%= shift.note || '—' %></td><td><button type="button" class="btn btn-outline-dark btn-sm" data-drawer-open="edit-shift-<%= shift.id %>">View<%= manager?' / Edit':'' %></button></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="surface p-0" data-tab-panel id="workforce-attendance" role="tabpanel" hidden>
+  <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h2 class="h5 mb-0">Attendance</h2>
+    <% if (user.role === 'STAFF') { %>
+      <form method="post" class="d-flex flex-wrap gap-2">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="btn btn-primary btn-sm" name="action" value="clock_in">Clock in</button>
+        <button class="btn btn-outline-dark btn-sm" name="action" value="clock_out">Clock out</button>
+      </form>
+    <% } %>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Employee</th>
+          <th>Date</th>
+          <th>Clock in</th>
+          <th>Clock out</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!attendance.length) { %>
+          <tr>
+            <td colspan="5" class="pms-empty">
+              <strong>No attendance records</strong>
+              <span>Clock-in and clock-out entries will appear here once recorded.</span>
+            </td>
+          </tr>
+        <% } %>
+        <% for (const record of attendance) { %>
+          <tr>
+            <td><strong><%= record.full_name %></strong></td>
+            <td><%= formatDate(record.work_date) %></td>
+            <td><%= formatDateTime(record.clock_in) %></td>
+            <td><%= record.clock_out ? formatDateTime(record.clock_out) : '—' %></td>
+            <td><span class="badge text-bg-<%= record.clock_out ? 'secondary' : 'success' %>"><%= record.clock_out ? 'Completed' : 'On duty' %></span></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="surface p-0" data-tab-panel id="workforce-leave" role="tabpanel" hidden>
+  <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h2 class="h5 mb-0">Leave Requests</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Employee</th>
+          <th>Dates</th>
+          <th>Reason</th>
+          <th>Status / Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!leaveRequests.length) { %>
+          <tr>
+            <td colspan="4" class="pms-empty">
+              <strong>No leave requests</strong>
+              <span>Submitted leave requests appear here for review.</span>
+            </td>
+          </tr>
+        <% } %>
+        <% for (const leave of leaveRequests) { %>
+          <tr>
+            <td><strong><%= leave.full_name %></strong></td>
+            <td><%= formatDate(leave.starts_on) %> to <%= formatDate(leave.ends_on) %></td>
+            <td><%= leave.reason %></td>
+            <td>
+              <span class="badge text-bg-<%= badge(leave.status) %>"><%= displayLabel(leave.status) %></span>
+              <% if (manager && leave.status === 'PENDING' && String(leave.user_id) !== String(user.id)) { %>
+                <form method="post" class="d-inline-flex flex-wrap gap-1 ms-2">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="action" value="leave_status">
+                  <input type="hidden" name="leave_id" value="<%= leave.id %>">
+                  <button class="btn btn-primary btn-sm" name="status" value="APPROVED">Approve</button>
+                  <button class="btn btn-outline-danger btn-sm" name="status" value="REJECTED">Reject</button>
+                </form>
+              <% } %>
+            </td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="surface p-0" data-tab-panel id="workforce-payroll" role="tabpanel" hidden>
+  <div class="p-3 border-bottom">
+    <h2 class="h5 mb-1">Payroll &amp; Payslips</h2>
+    <p class="text-muted small mb-0">Basic monthly salary is prorated by completed attendance against scheduled workdays. Statutory deductions, benefits and paid-leave payroll rules are not calculated. A payslip does not confirm salary payment.</p>
+    <% if (payrollManager) { %>
+      <details class="border rounded p-3 mt-3 bg-light">
+        <summary class="fw-semibold" style="cursor:pointer">Finalize monthly payroll</summary>
+        <form method="post" class="mt-3" data-confirm="Finalize this payroll snapshot? Existing payslips cannot be overwritten.">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="action" value="payroll">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label" for="payroll_employee">Employee</label>
+              <select class="form-select" id="payroll_employee" name="user_id" required>
+                <option value="">Select employee</option>
+                <% for (const employee of employees) { %>
+                  <option value="<%= employee.user_id %>"><%= employee.full_name %></option>
+                <% } %>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label" for="payroll_month">Completed month</label>
+              <input class="form-control" id="payroll_month" name="month" type="month" required>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label" for="payroll_days">Scheduled workdays</label>
+              <input class="form-control" id="payroll_days" name="scheduled_days" type="number" min="1" max="31" required>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+              <button class="btn btn-primary w-100">Finalize</button>
+            </div>
+          </div>
+        </form>
+      </details>
+    <% } %>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Payslip</th>
+          <th>Employee</th>
+          <th>Month</th>
+          <th>Attendance / Scheduled</th>
+          <th>Basic Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!payrolls.length) { %>
+          <tr>
+            <td colspan="5" class="pms-empty">
+              <strong>No finalized payslips</strong>
+              <span>Finalized monthly payslips will appear here.</span>
+            </td>
+          </tr>
+        <% } %>
+        <% for (const payroll of payrolls) { %>
+          <tr>
+            <td><a href="/operations/workforce/payslips/<%= payroll.id %>/"><%= payroll.number %></a></td>
+            <td><strong><%= payroll.full_name %></strong></td>
+            <td><%= payroll.period_month %></td>
+            <td><%= payroll.paid_days %> / <%= payroll.scheduled_days %></td>
+            <td><%= inr(payroll.net_amount) %></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section data-tab-panel id="workforce-calendar" hidden class="surface p-3"><h2 class="h5">Shift Calendar</h2><% if(!shifts.length){ %><p class="text-muted">No shifts for the selected period.</p><% } %><% for(const shift of [...shifts].sort((a,b)=>new Date(a.starts_at)-new Date(b.starts_at))){ %><article class="border-bottom py-3"><strong><%= formatDateTime(shift.starts_at) %> ? <%= shift.full_name %></strong><div class="text-muted small"><%= displayLabel(shift.department) %> ? until <%= formatDateTime(shift.ends_at) %></div></article><% } %></section></div>
+<% if(manager){ %><dialog id="wf-shift-modal" class="pms-drawer"><%- include('_drawer_head',{drawerTitle:'Assign Shift'}) %><form method="post">
+    <div class="taj-modal-body">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="action" value="assign_shift">
+      <div>
+        <label class="form-label" for="shift_employee">Employee</label>
+        <select class="form-select" id="shift_employee" name="user_id" required>
+          <option value="">Select employee</option>
+          <% for (const employee of employees) { %>
+            <option value="<%= employee.user_id %>"><%= employee.full_name %> &middot; <%= displayLabel(employee.department) %></option>
+          <% } %>
+        </select>
+      </div>
+      <div>
+        <label class="form-label" for="shift_start">Shift start</label>
+        <input class="form-control" id="shift_start" name="starts_at" type="datetime-local" required>
+      </div>
+      <div>
+        <label class="form-label" for="shift_end">Shift end</label>
+        <input class="form-control" id="shift_end" name="ends_at" type="datetime-local" required>
+      </div>
+      <div>
+        <label class="form-label" for="shift_note">Note</label>
+        <input class="form-control" id="shift_note" name="note" maxlength="200">
+      </div>
+    </div>
+    <div class="taj-modal-footer">
+      <button type="button" class="btn btn-outline-secondary" data-drawer-close>Cancel</button>
+      <button type="submit" class="btn btn-primary">Assign shift</button>
+    </div>
+  </form></dialog><% } %>
+<% if(user.role==='STAFF'){ %><dialog id="wf-leave-modal" class="pms-drawer"><%- include('_drawer_head',{drawerTitle:'Request Leave'}) %><form method="post">
+    <div class="taj-modal-body">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="action" value="leave">
+      <div>
+        <label class="form-label" for="leave_start">From</label>
+        <input class="form-control" id="leave_start" name="starts_on" type="date" required>
+      </div>
+      <div>
+        <label class="form-label" for="leave_end">To</label>
+        <input class="form-control" id="leave_end" name="ends_on" type="date" required>
+      </div>
+      <div>
+        <label class="form-label" for="leave_reason">Reason</label>
+        <textarea class="form-control" id="leave_reason" name="reason" rows="3" maxlength="500" required></textarea>
+      </div>
+    </div>
+    <div class="taj-modal-footer">
+      <button type="button" class="btn btn-outline-secondary" data-drawer-close>Cancel</button>
+      <button type="submit" class="btn btn-primary">Submit leave request</button>
+    </div>
+  </form></dialog><% } %>
+<% for(const shift of shifts){ %><dialog id="edit-shift-<%= shift.id %>" class="pms-drawer"><%- include('_drawer_head',{drawerTitle:'Shift Assignment'}) %><h3 class="h5"><%= shift.full_name %></h3><p><%= displayLabel(shift.department) %></p><% if(manager){ %><form method="post"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="action" value="modify_shift"><input type="hidden" name="shift_id" value="<%= shift.id %>"><label class="form-label" for="edit-start-<%= shift.id %>">Start (IST)</label><input type="datetime-local" id="edit-start-<%= shift.id %>" class="form-control mb-3" name="starts_at" value="<%= toLocalInput(shift.starts_at) %>" required><label class="form-label" for="edit-end-<%= shift.id %>">End (IST)</label><input type="datetime-local" id="edit-end-<%= shift.id %>" class="form-control mb-3" name="ends_at" value="<%= toLocalInput(shift.ends_at) %>" required><label class="form-label" for="edit-note-<%= shift.id %>">Note</label><input id="edit-note-<%= shift.id %>" class="form-control mb-3" name="note" maxlength="200" value="<%= shift.note %>"><button class="btn btn-primary">Save Shift</button></form><% }else{ %><p><%= formatDateTime(shift.starts_at) %> ? <%= formatDateTime(shift.ends_at) %></p><p><%= shift.note||'No notes.' %></p><% } %></dialog><% } %>
+<%- include('../layouts/bottom') %>

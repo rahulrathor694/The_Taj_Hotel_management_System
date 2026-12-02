@@ -1,4 +1,87 @@
-<%- include('../layouts/top', { heading: 'Tasks' }) %>
-<header class="page-intro"><div><p class="page-eyebrow">Hotel operations</p><h1>Tasks, housekeeping and maintenance</h1><p>Track assigned work and update its status.</p></div><% if (user.role === "ADMIN" || can.maintenance || can.housekeeping || can.checkin_checkout) { %><a class="btn btn-gold" href="/staff/tasks/new/">New request</a><% } %></header>
-<div class="table-responsive"><table class="table"><thead><tr><th>Task</th><th>Type</th><th>Room</th><th>Priority</th><th>Assigned to</th><th>Status</th></tr></thead><tbody><% if (tasks.length) { %><% for (const t of tasks) { %><tr><td><strong><%= t.title %></strong><small class="d-block text-muted"><%= t.details %></small></td><td><%= displayLabel(t.kind) %></td><td><%= t.room_number || '—' %></td><td><%= displayLabel(t.priority) %></td><td><%= t.assigned_name || '—' %></td><td><form method="post" class="d-flex gap-1"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="task" value="<%= t.id %>"><select class="form-select form-select-sm" name="status" aria-label="Status for <%= t.title %>"><% for (const s of statuses) { %><option value="<%= s %>"<%= s === t.status ? ' selected' : '' %>><%= displayLabel(s) %></option><% } %></select><button class="btn btn-sm btn-navy">Save</button></form></td></tr><% } %><% } else { %><tr><td colspan="6">No tasks to show.</td></tr><% } %></tbody></table></div>
+<%- include('../layouts/top') %>
+<%
+  const mine = typeof isMyTasks !== 'undefined' && isMyTasks;
+  const list = tasks || [];
+  const f = typeof filters !== 'undefined' ? filters : {};
+  const employeeList = typeof employees !== 'undefined' ? employees : [];
+  const done = t => ['DONE', 'INSPECTED'].includes(t.status);
+  const today = typeof todayIso !== 'undefined'
+    ? todayIso
+    : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const toIstDate = (val) => {
+    if (!val) return '';
+    if (val instanceof Date) {
+      return Number.isNaN(val.getTime())
+        ? ''
+        : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(val);
+    }
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const d = new Date(s);
+    return Number.isNaN(d.getTime())
+      ? s.slice(0, 10)
+      : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+  };
+  const isDueToday = t => !done(t) && Boolean(t.due_at) && toIstDate(t.due_at) === today;
+  const isOverdue = t => !done(t) && Boolean(t.due_at) && toIstDate(t.due_at) < today;
+  const isCompletedToday = t => done(t) && toIstDate(t.completed_at || t.inspected_at || t.updated_at || t.created_at) === today;
+
+  const openCount = list.filter(t => t.status === 'OPEN').length;
+  const inProgressCount = list.filter(t => t.status === 'IN_PROGRESS').length;
+  const completedTodayCount = list.filter(isCompletedToday).length;
+  const dueTodayCount = list.filter(isDueToday).length;
+  const overdueCount = list.filter(isOverdue).length;
+
+  const base = '/staff/tasks/?scope=' + (mine ? 'mine' : 'management');
+  const totals = typeof taskKpis !== 'undefined' ? taskKpis : {};
+  const kpiCards = mine ? [
+    { key:'assigned',label:'Assigned Tasks',count:totals.assigned??list.length },
+    { key:'in_progress',label:'In Progress',count:totals.inProgress??inProgressCount },
+    { key:'completed',label:'Completed',count:totals.completed??list.filter(done).length },
+    { key:'overdue',label:'Overdue',count:totals.overdue??overdueCount },
+    { key:'due_today',label:'Due Today',count:totals.dueToday??dueTodayCount }
+  ] : [
+    { key:'open',label:'Open Tasks',count:totals.open??openCount },
+    { key:'housekeeping',label:'Housekeeping Tasks',count:totals.housekeeping??list.filter(t=>t.kind==='HOUSEKEEPING').length },
+    { key:'maintenance',label:'Maintenance Requests',count:totals.maintenance??list.filter(t=>t.kind==='MAINTENANCE').length },
+    { key:'in_progress',label:'In Progress',count:totals.inProgress??inProgressCount },
+    { key:'completed_today',label:'Completed Today',count:totals.completedToday??completedTodayCount },
+    { key:'overdue',label:'Overdue',count:totals.overdue??overdueCount }
+  ];
+%>
+<style>
+  .task-kpi-card {
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  }
+  .task-kpi-card:hover {
+    border-color: #12372a;
+  }
+  .task-kpi-card:focus-visible {
+    outline: 2px solid #12372a;
+    outline-offset: 2px;
+  }
+  .task-kpi-card.is-active {
+    border-color: #12372a;
+    background-color: #f4f8f6;
+    box-shadow: 0 0 0 2px #12372a, 0 0 0 5px rgba(18, 55, 42, 0.14);
+  }
+</style>
+<header class="page-intro"><div><h1><%= mine ? 'My Tasks' : 'Housekeeping & Maintenance' %></h1><p><%= mine ? 'Your assignments, completion notes and operational handover.' : 'Coordinate cleaning, repairs and room clearance across authorized departments.' %></p></div><% if (!mine && (user.role === 'ADMIN' || employeeList.length)) { %><a href="/staff/tasks/new/" class="btn btn-primary">+ New Task</a><% } %></header>
+<section class="pms-metrics" aria-label="Operational summary" data-task-kpi-bar>
+  <% for (const card of kpiCards) { %>
+    <article class="surface p-3 task-kpi-card" role="button" tabindex="0" aria-pressed="false" data-task-kpi="<%= card.key %>">
+      <span class="text-muted d-block"><%= card.label %></span>
+      <strong class="h3 d-block mb-0 mt-1"><%= card.count %></strong>
+    </article>
+  <% } %>
+</section>
+<% if (!mine) { %><nav class="pms-tabs" aria-label="Task departments"><a class="btn btn-outline-dark" href="<%= base %>">All Tasks</a><a class="btn btn-outline-dark" href="<%= base %>&kind=HOUSEKEEPING">Housekeeping</a><a class="btn btn-outline-dark" href="<%= base %>&kind=MAINTENANCE">Maintenance</a><a class="btn btn-outline-dark" href="<%= base %>&kind=GENERAL">Work Orders</a><a class="btn btn-outline-dark" href="/staff/rooms/">Rooms & Assets</a></nav><% } %>
+<form method="get" class="surface p-3 d-flex flex-wrap gap-2 mb-3"><input type="hidden" name="scope" value="<%= mine ? 'mine' : 'management' %>"><input class="form-control" style="flex:2;min-width:180px" type="search" name="q" aria-label="Search tasks" placeholder="Search task, room or employee" value="<%= f.q || '' %>"><% for (const [name, label, options] of [['kind','Department',['HOUSEKEEPING','MAINTENANCE','GENERAL']],['status','Status',statuses],['priority','Priority',['LOW','NORMAL','HIGH']]]) { %><select class="form-select" style="flex:1;min-width:125px" name="<%= name %>" aria-label="<%= label %>"><option value="">All <%= label %></option><% for (const option of options) { %><option value="<%= option %>" <%= f[name]===option?'selected':'' %>><%= displayLabel(option) %></option><% } %></select><% } %><input class="form-control" style="width:100px" type="number" name="floor" placeholder="Floor" aria-label="Floor" value="<%= f.floor || '' %>"><% if(!mine){ %><select class="form-select" style="flex:1;min-width:150px" name="employee" aria-label="Assigned employee"><option value="">All employees</option><% for(const e of employeeList){ %><option value="<%= e.id %>" <%= String(f.employee)===String(e.id)?'selected':'' %>><%= e.full_name %></option><% } %></select><% } %><input type="date" name="date" class="form-control" style="width:auto" aria-label="Due date" value="<%= f.date||'' %>"><button class="btn btn-primary">Apply</button><a class="btn btn-outline-secondary" href="<%= base %>">Reset</a></form>
+<section class="surface p-0"><div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Task ID</th><th>Room / location</th><th>Task description</th><th>Department</th><th>Priority</th><th>Assigned employee</th><th>Due date</th><th>Status</th><th>Progress</th><th>Actions</th></tr></thead><tbody><% if (!list.length) { %><tr><td colspan="10" class="text-center p-4"><strong>No tasks found</strong><p class="text-muted mb-0">Tasks appear here when assigned or created within your authorized scope.</p></td></tr><% } %><% for (const t of list) { const progress = done(t)?100:t.status==='IN_PROGRESS'?50:0; %><tr data-task-row data-task-kind="<%= t.kind %>" data-task-status="<%= t.status %>" data-task-due-today="<%= isDueToday(t) ? 'true' : 'false' %>" data-task-overdue="<%= isOverdue(t) ? 'true' : 'false' %>" data-task-completed-today="<%= isCompletedToday(t) ? 'true' : 'false' %>"><td>#<%= t.id %></td><td><%= t.room_number ? 'Room '+t.room_number : 'Hotel / asset' %></td><td><strong><%= t.title %></strong></td><td><%= displayLabel(t.kind) %></td><td><span class="badge text-bg-<%= t.priority==='HIGH'?'danger':'light' %>"><%= displayLabel(t.priority) %></span></td><td><%= t.assigned_name || 'Unassigned' %></td><td><%= t.due_at ? formatDateTime(t.due_at) : 'Not scheduled' %></td><td><span class="badge text-bg-<%= badge(t.status) %>"><%= displayLabel(t.status) %></span></td><td><progress max="100" value="<%= progress %>" style="width:70px"><%= progress %>%</progress> <%= progress %>%</td><td><button class="btn btn-outline-dark btn-sm" type="button" data-drawer-open="task-<%= t.id %>" aria-label="View task <%= t.id %>">&#9673; View</button></td></tr><% } %><tr data-task-empty-filter hidden><td colspan="10" class="text-center p-4"><strong>No matching tasks</strong><p class="text-muted mb-2">No tasks in this view match the selected KPI filter.</p><button type="button" class="btn btn-outline-secondary btn-sm" data-task-clear-kpi>Show all tasks</button></td></tr></tbody></table></div><footer class="p-3 text-muted" data-task-count data-total-count="<%= list.length %>"><%= list.length %> task<%= list.length===1?'':'s' %> in this view</footer></section>
+<% for (const t of list) { const transitions = {OPEN:['IN_PROGRESS'],IN_PROGRESS:['DONE'],DONE:['IN_PROGRESS','INSPECTED'],INSPECTED:[]}; const group=t.kind==='MAINTENANCE'?'maintenance':'housekeeping'; const canReview=user.role==='ADMIN'||can[group+'.'+(group==='maintenance'?'approve':'inspect')]; const choices=(transitions[t.status]||[]).filter(s=>s!=='INSPECTED'||canReview); %>
+<dialog id="task-<%= t.id %>" class="pms-drawer" data-pms-drawer><%- include('../operations/_drawer_head',{drawerTitle:'Task #'+t.id}) %><h3 class="h5"><%= t.title %></h3><p><%= t.details || 'No additional description recorded.' %></p><dl class="row"><dt class="col-5">Department</dt><dd class="col-7"><%= displayLabel(t.kind) %></dd><dt class="col-5">Location</dt><dd class="col-7"><%= t.room_number?'Room '+t.room_number:'Hotel / asset' %></dd><dt class="col-5">Assigned to</dt><dd class="col-7"><%= t.assigned_name || 'Unassigned' %></dd><dt class="col-5">Priority</dt><dd class="col-7"><%= displayLabel(t.priority) %></dd><dt class="col-5">Due</dt><dd class="col-7"><%= t.due_at?formatDateTime(t.due_at):'Not scheduled' %></dd><dt class="col-5">Status</dt><dd class="col-7"><%= displayLabel(t.status) %></dd></dl><h3 class="h6">Checklist</h3><p><%= t.checklist || 'No checklist has been recorded for this task.' %></p><h3 class="h6">Completion notes</h3><p><%= t.resolution || 'No completion notes recorded.' %></p><% if(t.inspected_at) { %><p>Reviewed <%= formatDateTime(t.inspected_at) %></p><% } %>
+<% if(choices.length) { %><form method="post"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="task" value="<%= t.id %>"><label class="form-label" for="status-<%= t.id %>">Update progress</label><select class="form-select mb-3" id="status-<%= t.id %>" name="status"><% for (const choice of choices) { %><option value="<%= choice %>"><%= displayLabel(choice) %></option><% } %></select><label class="form-label" for="resolution-<%= t.id %>">Checklist and completion notes</label><textarea class="form-control mb-3" id="resolution-<%= t.id %>" name="resolution" maxlength="2000" rows="4"><%= t.resolution || '' %></textarea><p class="form-text">Completion requires notes. Rooms remain blocked until authorized inspection.</p><button class="btn btn-primary">Update Task</button></form><% } %>
+<% if(!mine && (user.role==='ADMIN'||can[group+'.assign'])) { const choices=employeeList.filter(e=>e.department===t.kind); %><form method="post" class="mt-4"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="task" value="<%= t.id %>"><input type="hidden" name="action" value="assign"><label class="form-label" for="employee-<%= t.id %>">Assign / reassign employee</label><select class="form-select mb-3" id="employee-<%= t.id %>" name="employee" required><option value="">Select employee</option><% for(const e of choices) { %><option value="<%= e.id %>" <%= String(e.id)===String(t.assigned_to_id)?'selected':'' %>><%= e.full_name %></option><% } %></select><button class="btn btn-outline-dark">Save Assignment</button></form><% } %></dialog><% } %>
 <%- include('../layouts/bottom') %>

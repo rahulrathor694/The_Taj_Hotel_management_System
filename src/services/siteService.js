@@ -1,19 +1,21 @@
-const { query, queryOne, isDatabaseAvailable } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne } = database;
+const { getCmsBundle } = require("./cmsService");
 
 const DEMO_SITE = {
   id: 1,
   hotel_name: "THE TAJ",
   tagline: "An independent Indian retreat",
   about: "THE TAJ is a fictional hotel created for an academic project.",
-  address: "12 Lake View Road",
-  city: "Udaipur",
-  state: "Rajasthan",
-  pin_code: "313001",
-  phone: "+91 90000 00000",
-  email: "stay@thetaj.example",
+  address: "",
+  city: "",
+  state: "",
+  pin_code: "",
+  phone: "",
+  email: "",
   gstin: "",
-  latitude: 24.5854,
-  longitude: 73.7125,
+  latitude: 0,
+  longitude: 0,
   upi_id: "",
   gst_threshold: 7500,
   gst_low: 5,
@@ -28,7 +30,7 @@ const DEMO_SITE = {
 };
 
 async function getSiteSettings(conn = null) {
-  if (!isDatabaseAvailable) return DEMO_SITE;
+  if (!database.isDatabaseAvailable) return DEMO_SITE;
   let row = await queryOne("SELECT * FROM site_settings WHERE id = 1", [], conn);
   if (!row) {
     await query(
@@ -49,7 +51,24 @@ async function getSiteSettings(conn = null) {
     );
     row = await queryOne("SELECT * FROM site_settings WHERE id = 1", [], conn);
   }
-  return row || DEMO_SITE;
+  const base = row || { ...DEMO_SITE };
+  try {
+    const cms = await getCmsBundle({ preview: false });
+    const g = cms?.general || {};
+    const c = cms?.contact || {};
+    const publicOverrides = {};
+    for (const key of ["hotel_name", "tagline", "about"]) {
+      if (typeof g[key] === "string" && g[key].trim()) publicOverrides[key] = g[key].trim();
+    }
+    for (const key of ["address", "city", "state", "pin_code", "phone", "email"]) {
+      if (typeof c[key] === "string" && c[key].trim()) publicOverrides[key] = c[key].trim();
+    }
+    if (Number.isFinite(Number(c.latitude))) publicOverrides.latitude = Number(c.latitude);
+    if (Number.isFinite(Number(c.longitude))) publicOverrides.longitude = Number(c.longitude);
+    return { ...base, ...publicOverrides };
+  } catch {
+    return base;
+  }
 }
 
 module.exports = { getSiteSettings };

@@ -1,0 +1,231 @@
+<%- include('../layouts/top') %>
+<%
+const bedLabel = (values.bed_type || pending.bedType || 'KING') === 'TWIN'
+  ? 'Twin Beds'
+  : (values.bed_type || pending.bedType || 'KING') === 'QUEEN'
+    ? 'Queen Bed'
+    : 'King Bed';
+%>
+<div class="booking-stepper mb-3" aria-label="Booking progress">
+  <div class="step-item is-done"><span class="step-num">1</span><span class="step-label">Room Selection</span></div>
+  <div class="step-item is-done"><span class="step-num">2</span><span class="step-label">Stay Details</span></div>
+  <div class="step-item is-done"><span class="step-num">3</span><span class="step-label">Guest Information</span></div>
+  <div class="step-item is-active"><span class="step-num">4</span><span class="step-label">Reservation Review &ndash; Pay at Hotel</span></div>
+  <div class="step-item"><span class="step-num">5</span><span class="step-label">Confirmation</span></div>
+</div>
+
+<header class="page-intro mb-3">
+  <div>
+    <h1>Review Your Reservation</h1>
+    <p>Confirm your stay summary, guest details, and Pay at Hotel terms before placing your reservation.</p>
+  </div>
+  <a class="btn btn-outline-dark btn-sm" href="/reserve/<%= roomType.id %>/">Edit Stay Details</a>
+</header>
+
+<form method="post" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="row g-4 align-items-start">
+    <div class="col-lg-7">
+      <section class="surface p-4 mb-4">
+        <h2 class="h5 mb-3">Booking Details</h2>
+        <div class="d-flex gap-3 align-items-center pb-3 mb-3 border-bottom">
+          <% if (roomType.cover && (roomType.cover.image || roomType.cover.path)) { %>
+            <img src="<%= mediaUrl(roomType.cover.image || roomType.cover.path) %>" alt="<%= roomType.name %>" class="rounded-2" style="width:112px;height:78px;object-fit:cover;flex:none;">
+          <% } %>
+          <div>
+            <h3 class="h5 mb-1"><%= roomType.name %></h3>
+            <div class="fw-semibold mb-1"><%= inr(roomType.price) %> <span class="text-muted fw-normal small">/ night</span></div>
+            <div class="d-flex flex-wrap gap-3 small text-muted">
+              <span>Max <%= roomType.capacity %> Guests</span>
+              <span>&middot; <%= bedLabel %></span>
+              <span>&middot; <%= roomType.area_sqft || 400 %> sq. ft.</span>
+            </div>
+          </div>
+        </div>
+
+        <dl class="review-facts mb-0">
+          <div>
+            <dt>Check-in</dt>
+            <dd><strong><%= formatDate(pending.checkIn) %></strong> <span class="text-muted small">(from 2:00 PM)</span></dd>
+          </div>
+          <div>
+            <dt>Check-out</dt>
+            <dd><strong><%= formatDate(pending.checkOut) %></strong> <span class="text-muted small">(by 11:00 AM)</span></dd>
+          </div>
+          <div>
+            <dt>Guests</dt>
+            <dd><%= pending.adults %> Adult<%= Number(pending.adults) === 1 ? '' : 's' %>, <%= pending.children || 0 %> Child<%= Number(pending.children || 0) === 1 ? '' : 'ren' %></dd>
+          </div>
+          <div>
+            <dt>Rooms</dt>
+            <dd><%= pricing.roomsCount %></dd>
+          </div>
+          <div>
+            <dt>Bed Type</dt>
+            <dd><%= bedLabel %></dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="surface p-4">
+        <h2 class="h5 mb-3">Guest &amp; Stay Information</h2>
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label" for="chk_name">Primary Guest Full Name *</label>
+            <input class="form-control <%= errors.guest_name ? 'is-invalid' : '' %>" id="chk_name" name="guest_name" value="<%= values.guest_name %>" required maxlength="120">
+            <% if (errors.guest_name) { %><div class="text-danger small mt-1"><%= errors.guest_name[0] %></div><% } %>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="chk_email">Email Address</label>
+            <input class="form-control" id="chk_email" name="guest_email" type="email" value="<%= values.guest_email %>" readonly>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label" for="chk_mobile">Mobile Number *</label>
+            <input class="form-control <%= errors.guest_mobile ? 'is-invalid' : '' %>" id="chk_mobile" name="guest_mobile" value="<%= values.guest_mobile %>" required maxlength="15">
+            <% if (errors.guest_mobile) { %><div class="text-danger small mt-1"><%= errors.guest_mobile[0] %></div><% } %>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="chk_country">Country / Nationality</label>
+            <input class="form-control" id="chk_country" name="country" value="<%= values.country %>" maxlength="80">
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="chk_address">Address</label>
+          <input class="form-control" id="chk_address" name="address" value="<%= values.address %>" maxlength="200">
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-4"><label class="form-label" for="chk_city">City</label><input class="form-control" id="chk_city" name="city" value="<%= values.city %>" maxlength="80"></div>
+          <div class="col-md-4"><label class="form-label" for="chk_state">State</label><input class="form-control" id="chk_state" name="state" value="<%= values.state %>" maxlength="80"></div>
+          <div class="col-md-4"><label class="form-label" for="chk_pin">PIN Code</label><input class="form-control" id="chk_pin" name="pin_code" value="<%= values.pin_code %>" maxlength="12"></div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-4">
+            <label class="form-label" for="chk_bed">Bed Preference</label>
+            <select class="form-select" id="chk_bed" name="bed_type">
+              <option value="KING" <%= (values.bed_type || 'KING') === 'KING' ? 'selected' : '' %>>King Bed</option>
+              <option value="QUEEN" <%= values.bed_type === 'QUEEN' ? 'selected' : '' %>>Queen Bed</option>
+              <option value="TWIN" <%= values.bed_type === 'TWIN' ? 'selected' : '' %>>Twin Beds</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="chk_arrival">Expected Arrival</label>
+            <select class="form-select" id="chk_arrival" name="arrival_time">
+              <% for (const t of ['12:00', '14:00', '16:00', '18:00', '20:00', '22:00', 'Late Night']) { %>
+                <option value="<%= t %>" <%= values.arrival_time === t ? 'selected' : '' %>><%= t %></option>
+              <% } %>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="chk_add_guests">Additional Guests</label>
+            <input class="form-control" id="chk_add_guests" name="additional_guests" value="<%= values.additional_guests %>" placeholder="Names (optional)" maxlength="250">
+          </div>
+        </div>
+
+        <h3 class="h6 mt-3 mb-2">Identity Verification</h3>
+        <p class="small text-muted mb-2">Original government-issued ID is verified at reception on arrival.</p>
+        <div class="row g-3">
+          <div class="col-md-7">
+            <label class="form-label" for="chk_id_type">ID Document Type</label>
+            <select class="form-select <%= errors.id_type ? 'is-invalid' : '' %>" id="chk_id_type" name="id_type">
+              <option value="PRESENT_AT_CHECKIN" <%= values.id_type === 'PRESENT_AT_CHECKIN' ? 'selected' : '' %>>Present original ID at check-in</option>
+              <option value="PASSPORT" <%= values.id_type === 'PASSPORT' ? 'selected' : '' %>>Passport</option>
+              <option value="DRIVING_LICENCE" <%= values.id_type === 'DRIVING_LICENCE' ? 'selected' : '' %>>Driving Licence</option>
+              <option value="VOTER_ID" <%= values.id_type === 'VOTER_ID' ? 'selected' : '' %>>Voter ID</option>
+              <option value="PAN" <%= values.id_type === 'PAN' ? 'selected' : '' %>>PAN Card</option>
+              <option value="OTHER" <%= values.id_type === 'OTHER' ? 'selected' : '' %>>Other Government ID</option>
+            </select>
+            <% if (errors.id_type) { %><div class="text-danger small mt-1"><%= errors.id_type[0] %></div><% } %>
+          </div>
+          <div class="col-md-5">
+            <label class="form-label" for="chk_id_last4">Last 4 Characters</label>
+            <input class="form-control <%= errors.id_last4 ? 'is-invalid' : '' %>" id="chk_id_last4" name="id_last4" value="<%= values.id_last4 %>" maxlength="4" placeholder="e.g. 482A">
+            <% if (errors.id_last4) { %><div class="text-danger small mt-1"><%= errors.id_last4[0] %></div><% } %>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="col-lg-5">
+      <section class="price-breakdown-card mb-3">
+        <div class="price-breakdown-head">
+          <h2 class="h5 mb-0">Price Breakdown</h2>
+        </div>
+        <div class="price-breakdown-body">
+          <div class="price-row">
+            <span>Room Rate (<%= inr(roomType.price) %> &times; <%= pricing.nights %> Night<%= pricing.nights === 1 ? '' : 's' %><% if (pricing.roomsCount > 1) { %> &times; <%= pricing.roomsCount %> Rooms<% } %>)</span>
+            <strong><%= inr(pricing.roomSubtotal) %></strong>
+          </div>
+          <% if (pricing.discountTotal > 0) { %>
+            <div class="price-row text-success">
+              <span>Offer Discount (<%= offer ? offer.code : '' %>)</span>
+              <strong>&minus;<%= inr(pricing.discountTotal) %></strong>
+            </div>
+          <% } %>
+          <% if (pricing.mealCharge > 0) { %>
+            <div class="price-row">
+              <span>Meal Plan (<%= pending.mealPlan.replace('_', ' ') %>)</span>
+              <strong><%= inr(pricing.mealCharge) %></strong>
+            </div>
+          <% } %>
+          <% if (pricing.extraBedCharge > 0) { %>
+            <div class="price-row">
+              <span>Extra Bed</span>
+              <strong><%= inr(pricing.extraBedCharge) %></strong>
+            </div>
+          <% } %>
+          <% if (pricing.servicesCharge > 0) { %>
+            <div class="price-row">
+              <span>Optional Services</span>
+              <strong><%= inr(pricing.servicesCharge) %></strong>
+            </div>
+          <% } %>
+          <div class="price-row">
+            <span>Taxes (<%= Number(pricing.taxRate) %>%)</span>
+            <strong><%= inr(pricing.taxTotal) %></strong>
+          </div>
+          <div class="price-row price-row-total">
+            <span>Total Amount (Pay at Hotel)</span>
+            <strong><%= inr(pricing.grandTotal) %></strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="pay-hotel-callout mb-3">
+        <span class="pay-hotel-badge" aria-hidden="true">&#8377;</span>
+        <div>
+          <strong class="d-block mb-1">Pay at Hotel</strong>
+          <p class="mb-0 small text-muted">No online payment required. You will pay the total amount at the hotel during check-in.</p>
+        </div>
+      </section>
+
+      <section class="surface p-4">
+        <h2 class="h5 mb-2">Cancellation Policy</h2>
+        <ul class="policy-check-list mb-0">
+          <li>Free cancellation up to <%= site.free_cancel_hours %> hours before check-in.</li>
+          <li>Cancellations within <%= site.free_cancel_hours %> hours may be charged <%= Number(site.cancel_fee_percent) %>% of stay.</li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+
+  <div class="review-submit-bar mt-4">
+    <div class="form-check m-0">
+      <input class="form-check-input <%= errors.agree_policies ? 'is-invalid' : '' %>" type="checkbox" id="chk_agree" name="agree_policies" value="1" <%= values.agree_policies ? 'checked' : '' %> required>
+      <label class="form-check-label small" for="chk_agree">
+        I agree to the <a href="/policies/booking/" target="_blank">Booking Terms</a>, <a href="/policies/cancellation/" target="_blank">Cancellation Policy</a> and Hotel Policies.
+      </label>
+      <% if (errors.agree_policies) { %><div class="text-danger small mt-1"><%= errors.agree_policies[0] %></div><% } %>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a class="btn btn-outline-dark" href="/reserve/<%= roomType.id %>/">Back</a>
+      <button type="submit" class="btn btn-primary">Confirm Reservation</button>
+    </div>
+  </div>
+</form>
+<%- include('../layouts/bottom') %>

@@ -9,20 +9,24 @@ const BLOCKING_STATUSES = ["PENDING", "CONFIRMED", "CHECKED_IN"];
 const MAX_NIGHTS = 30;
 
 const TRANSITIONS = {
-  PENDING: new Set(["CONFIRMED", "CANCELLED"]),
-  CONFIRMED: new Set(["CHECKED_IN", "CANCELLED"]),
+  PENDING: new Set(["CONFIRMED", "CANCELLED", "EXPIRED"]),
+  CONFIRMED: new Set(["CHECKED_IN", "CANCELLED", "NO_SHOW"]),
   CHECKED_IN: new Set(["CHECKED_OUT"]),
   CHECKED_OUT: new Set(),
   CANCELLED: new Set(),
+  NO_SHOW: new Set(),
+  EXPIRED: new Set(),
 };
 
 function toPaise(value) {
   if (value === null || value === undefined || value === "") return 0;
   const str = String(value).trim();
-  const num = Number(str);
-  if (!Number.isFinite(num)) throw new Error(`Invalid numeric value: ${value}`);
-  const sign = num < 0 ? -1 : 1;
-  return sign * Math.round((Math.abs(num) + 1e-12) * 100);
+  const match = /^(-?)([0-9]+)(?:\.([0-9]+))?$/.exec(str);
+  if (!match) throw new Error("Enter a valid decimal amount.");
+  const fraction = (match[3] || "").padEnd(3, "0");
+  const minor = BigInt(match[2]) * 100n + BigInt(fraction.slice(0, 2)) + (Number(fraction[2]) >= 5 ? 1n : 0n);
+  if (minor > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Amount exceeds the supported limit.");
+  return Number(minor) * (match[1] ? -1 : 1);
 }
 
 function fromPaise(paise) {
@@ -50,7 +54,7 @@ function parseIsoDate(input) {
   if (input instanceof Date) {
     return new Date(Date.UTC(input.getFullYear(), input.getMonth(), input.getDate()));
   }
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(input || "").trim());
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(input || "").trim());
   if (!match) throw new Error("Invalid date format (expected YYYY-MM-DD).");
   const y = Number(match[1]);
   const m = Number(match[2]) - 1;
@@ -79,26 +83,33 @@ function formatDisplayDate(input) {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+function dateTimeParts(input) {
+  let value = input;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(value)) {
+    value = value.replace(" ", "T");
+    if (!/(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) value += process.env.HOTEL_UTC_OFFSET || "+05:30";
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error("Invalid timestamp.");
+  return Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: process.env.HOTEL_TIMEZONE || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(date).map((p) => [p.type, p.value]));
+}
+function hotelDateIso(input) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(input))) return String(input);
+  const p = dateTimeParts(input);
+  return `${p.year}-${p.month}-${p.day}`;
+}
 function formatDisplayDateTime(input, withSeconds = false) {
   if (!input) return "";
-  const d = new Date(String(input).replace(" ", "T"));
-  if (Number.isNaN(d.getTime())) return String(input);
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  const hh = String(d.getHours()).padStart(2, "0");
-  const min = String(d.getMinutes()).padStart(2, "0");
-  if (!withSeconds) return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
-  const ss = String(d.getSeconds()).padStart(2, "0");
-  return `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`;
+  try {
+    const p = dateTimeParts(input);
+    return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}` + (withSeconds ? `:${p.second}` : "");
+  } catch { return "Invalid date"; }
 }
 
 function todayIso() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: process.env.HOTEL_TIMEZONE || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 function addDaysIso(isoDate, days) {
@@ -182,7 +193,7 @@ function quote(
 
 function cancellationFee(total, checkIn, now = new Date(), { freeHours = 48, feePercent = 50 } = {}) {
   const ci = parseIsoDate(checkIn);
-  const arrival = new Date(ci.getUTCFullYear(), ci.getUTCMonth(), ci.getUTCDate(), CHECK_IN_HOUR, CHECK_IN_MINUTE, 0, 0);
+  const arrival = new Date(`${ci.toISOString().slice(0, 10)}T14:00:00${process.env.HOTEL_UTC_OFFSET || "+05:30"}`);
   const diffMs = arrival.getTime() - now.getTime();
   if (diffMs >= freeHours * 3600 * 1000) {
     return 0;
@@ -192,7 +203,7 @@ function cancellationFee(total, checkIn, now = new Date(), { freeHours = 48, fee
 
 function hoursUntilArrival(checkIn, now = new Date()) {
   const ci = parseIsoDate(checkIn);
-  const arrival = new Date(ci.getUTCFullYear(), ci.getUTCMonth(), ci.getUTCDate(), CHECK_IN_HOUR, CHECK_IN_MINUTE, 0, 0);
+  const arrival = new Date(`${ci.toISOString().slice(0, 10)}T14:00:00${process.env.HOTEL_UTC_OFFSET || "+05:30"}`);
   return (arrival.getTime() - now.getTime()) / (3600 * 1000);
 }
 
@@ -226,6 +237,9 @@ function safeCell(value) {
 }
 
 module.exports = {
+  hotelDateIso,
+  toPaise,
+  fromPaise,
   BLOCKING_STATUSES,
   MAX_NIGHTS,
   TRANSITIONS,

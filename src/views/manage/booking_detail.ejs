@@ -1,6 +1,401 @@
 <%- include('../layouts/top', { heading: b.reference }) %>
-<header class="page-intro"><div><p class="page-eyebrow">Booking · <%= b.reference %></p><h1><%= b.customer_name %></h1><p>Room <%= b.room_number %> · <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %> · <%= b.guests %> guest(s)</p></div><span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span></header>
-<div class="quick-actions"><% if (b.status === 'PENDING') { %><form method="post" action="/panel/bookings/<%= b.id %>/confirm/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-navy">Confirm booking</button></form><% } %><% if (b.status === 'CONFIRMED') { %><form method="post" action="/panel/bookings/<%= b.id %>/checkin/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-gold">Check in</button></form><% } %><% if (b.status === 'CHECKED_IN') { %><form method="post" action="/panel/bookings/<%= b.id %>/checkout/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="allow_due" value="1"><span class="form-check-label">Allow unpaid balance</span></label><button class="btn btn-gold">Check out</button></form><% } %><% if (b.status === 'PENDING' || b.status === 'CONFIRMED') { %><form method="post" action="/panel/bookings/<%= b.id %>/cancel/" data-confirm="Cancel this booking?"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="waive" value="1"><span class="form-check-label">Waive cancellation fee</span></label><button class="btn btn-outline-danger">Cancel booking</button></form><% } %><a class="btn btn-outline-dark" href="/panel/bookings/<%= b.id %>/invoice/">Invoice PDF</a><% if (b.status === 'CHECKED_OUT' || b.status === 'CANCELLED') { %><form method="post" action="/panel/bookings/<%= b.id %>/issue/"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-outline-dark">Issue final invoice</button></form><% } %></div>
-<div class="dashboard-columns"><div class="content-stack"><section class="card card-body"><h2 class="h3">Bill summary</h2><%- include('../partials/bill', { bill }) %></section><section><div class="section-heading"><h2 class="h3">Payments and refunds</h2></div><%- include('../partials/paymentsTable', { payments, refunds, showBooking: false }) %></section><section class="surface dashboard-section"><div class="section-heading"><h2 class="h3">Booking history</h2></div><ul class="history-list"><% if (history.length) { %><% for (const h of history) { %><li><time><%= formatDateTime(h.created_at) %></time><span><%= h.actor_name || 'System' %> · <%= h.action %></span></li><% } %><% } else { %><li>No changes recorded.</li><% } %></ul></section></div>
-<aside class="content-stack"><% if (bill.balance > 0) { %><form method="post" action="/panel/bookings/<%= b.id %>/pay/" class="card form-card"><div class="card-body"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><p class="page-eyebrow">Front desk</p><h2 class="h3">Record payment received</h2><p class="text-muted">Enter the amount received in the bank, terminal, or cash drawer.</p><%- include('../partials/formFields', { fields: payFields }) %><button class="btn btn-navy">Record payment</button></div></form><% } %><% if (bill.net_paid > 0) { %><form method="post" action="/panel/bookings/<%= b.id %>/refund/" class="card form-card" data-confirm="Record this refund?"><div class="card-body"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><p class="page-eyebrow">Refund</p><h2 class="h3">Record a refund</h2><p class="text-muted">Send the money first; this action records it in the system.</p><%- include('../partials/formFields', { fields: refundFields }) %><button class="btn btn-outline-danger">Record refund</button></div></form><% } %><% if (b.status === 'PENDING' || b.status === 'CONFIRMED') { %><form method="post" action="/panel/bookings/<%= b.id %>/modify/" class="card form-card"><div class="card-body"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><p class="page-eyebrow">Reservation changes</p><h2 class="h3">Update booking</h2><%- include('../partials/formFields', { fields: modifyFields }) %><button class="btn btn-navy">Save changes</button></div></form><% } %></aside></div>
+<%
+const canManageAlloc = Boolean(user?.role === 'ADMIN' || can['bookings.confirm'] || can['bookings.update']);
+const showAllocSection = (b.status === 'PENDING' || b.status === 'CONFIRMED') && canManageAlloc;
+
+const inv = (typeof roomInventory !== 'undefined' && roomInventory) ? roomInventory : {};
+const invRooms = Array.isArray(inv.rooms) ? inv.rooms : [];
+const checkInMs = b.check_in ? new Date(b.check_in).getTime() : 0;
+const checkOutMs = b.check_out ? new Date(b.check_out).getTime() : 0;
+const calcNights = (checkInMs && checkOutMs && checkOutMs > checkInMs) ? Math.round((checkOutMs - checkInMs) / 86400000) : 1;
+const stayNights = Number(b.nights || inv.nights || calcNights || 1);
+
+const normStatus = (r) => {
+  const raw = String(r.bucket || r.inventory_status || r.operational_status || r.status || '').toUpperCase();
+  if (raw === 'DIRTY' || raw === 'INSPECTION' || raw === 'CLEANING') return 'CLEANING';
+  if (raw === 'MAINTENANCE' || raw === 'OUT_OF_ORDER') return 'MAINTENANCE';
+  if (raw === 'OCCUPIED') return 'OCCUPIED';
+  if (raw === 'RESERVED') return 'RESERVED';
+  if (raw === 'AVAILABLE') return 'AVAILABLE';
+  return 'UNAVAILABLE';
+};
+
+const invCounts = {
+  total: inv.summary?.total ?? inv.counts?.total ?? invRooms.length,
+  available: inv.summary?.available ?? inv.counts?.available ?? invRooms.filter((r) => normStatus(r) === 'AVAILABLE' && r.eligible !== false).length,
+  reserved: inv.summary?.reserved ?? inv.counts?.reserved ?? invRooms.filter((r) => normStatus(r) === 'RESERVED').length,
+  occupied: inv.summary?.occupied ?? inv.counts?.occupied ?? invRooms.filter((r) => normStatus(r) === 'OCCUPIED').length,
+  cleaning: inv.summary?.cleaning ?? inv.counts?.cleaning ?? invRooms.filter((r) => normStatus(r) === 'CLEANING').length,
+  maintenance: inv.summary?.maintenance ?? inv.counts?.maintenance ?? invRooms.filter((r) => normStatus(r) === 'MAINTENANCE').length,
+};
+
+const preselectedRoom = invRooms.find((r) => String(r.id) === String(b.room_id) && r.eligible !== false) || null;
+const totalPayableVal = bill ? Number(bill.payable || 0) : Number(b.total_amount || 0);
+const paidVal = bill ? Number(bill.net_paid || 0) : 0;
+const balanceVal = bill ? Number(bill.balance || 0) : totalPayableVal;
+const paymentStatusLabel = (bill && paidVal >= totalPayableVal && totalPayableVal > 0) ? 'Paid' : 'Pay at Hotel';
+const datesSummaryText = `${formatDate(b.check_in)} – ${formatDate(b.check_out)} (${stayNights} night${stayNights === 1 ? '' : 's'})`;
+
+const allocKind = b.status === 'PENDING' ? 'confirm-alloc' : 'reassign';
+const allocAction = b.status === 'PENDING'
+  ? `/panel/bookings/${b.id}/confirm/`
+  : `/panel/bookings/${b.id}/reassign/`;
+const allocBtnLabel = b.status === 'PENDING' ? 'Confirm & Allocate Room' : 'Change Allocated Room';
+
+const allocPayload = {
+  reference: b.reference,
+  guestName: b.customer_name,
+  roomNumber: preselectedRoom ? preselectedRoom.number : '',
+  roomType: preselectedRoom ? (preselectedRoom.room_type_name || preselectedRoom.category || b.room_type_name) : (b.room_type_name || ''),
+  capacity: preselectedRoom ? (preselectedRoom.capacity || preselectedRoom.max_occupancy || preselectedRoom.room_type_capacity || '') : '',
+  checkIn: formatDate(b.check_in),
+  checkOut: formatDate(b.check_out),
+  nights: stayNights,
+  guests: b.guests,
+  totalPayable: inr(totalPayableVal),
+  paymentStatus: paymentStatusLabel,
+  mode: allocKind,
+};
+
+const checkinPayload = {
+  reference: b.reference,
+  guestName: b.customer_name,
+  roomNumber: b.room_number,
+  roomType: b.room_type_name || '',
+  guests: b.guests,
+  checkIn: formatDate(b.check_in),
+  checkOut: formatDate(b.check_out),
+  totalPayable: inr(totalPayableVal),
+  paymentStatus: paymentStatusLabel,
+  roomStatus: b.room_status || 'AVAILABLE',
+};
+
+const checkoutPayload = {
+  reference: b.reference,
+  guestName: b.customer_name,
+  roomNumber: b.room_number,
+  roomType: b.room_type_name || '',
+  checkIn: formatDate(b.check_in),
+  checkOut: formatDate(b.check_out),
+  lines: bill ? (bill.lines || []).map((l) => ({ label: l.label, amount: inr(l.amount) })) : [],
+  discount: bill ? inr(bill.discount || 0) : inr(0),
+  cgst: bill ? inr(bill.cgst || 0) : inr(0),
+  sgst: bill ? inr(bill.sgst || 0) : inr(0),
+  taxes: bill ? inr(Number(bill.cgst || 0) + Number(bill.sgst || 0)) : inr(0),
+  totalPayable: inr(totalPayableVal),
+  paidAmount: inr(paidVal),
+  balanceDue: inr(balanceVal),
+  billState: bill ? bill.state : '',
+};
+
+const rejectPayload = {
+  reference: b.reference,
+  guestName: b.customer_name,
+  roomNumber: b.room_number,
+  roomType: b.room_type_name || '',
+  checkIn: formatDate(b.check_in),
+  checkOut: formatDate(b.check_out),
+  requiresReason: true,
+};
+
+const cancelPayload = {
+  reference: b.reference,
+  guestName: b.customer_name,
+  roomNumber: b.room_number,
+  roomType: b.room_type_name || '',
+  checkIn: formatDate(b.check_in),
+  checkOut: formatDate(b.check_out),
+  requiresReason: true,
+};
+
+const paymentPayload = {
+  reference: b.reference,
+  guestName: b.customer_name,
+  balanceDue: inr(balanceVal),
+  totalPayable: inr(totalPayableVal),
+};
+
+const refundPayload = {
+  title: 'Record Refund',
+  reference: b.reference,
+  guestName: b.customer_name,
+  netPaid: inr(paidVal),
+};
+
+const modifyPayload = {
+  title: 'Update Booking',
+  reference: b.reference,
+  guestName: b.customer_name,
+  roomNumber: b.room_number,
+  checkIn: formatDate(b.check_in),
+  checkOut: formatDate(b.check_out),
+  guests: b.guests,
+};
+
+const issuePayload = {
+  title: 'Issue Final Invoice',
+  reference: b.reference,
+  guestName: b.customer_name,
+  totalPayable: inr(totalPayableVal),
+};
+%>
+
+<header class="page-intro">
+  <div>
+    <h1><%= b.customer_name %></h1>
+    <p><%= b.reference %> · Room <%= b.room_number %> · <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %> · <%= b.guests %> guest(s)</p>
+  </div>
+  <span class="badge text-bg-<%= badge(b.status) %>"><%= displayLabel(b.status) %></span>
+</header>
+
+<% if (b.special_requests) { %>
+<section class="surface p-3 mb-3">
+  <strong>Guest requests</strong>
+  <p class="mb-0"><%= b.special_requests %></p>
+</section>
+<% } %>
+
+<% if (showAllocSection) { %>
+<section class="card mb-4" id="room-allocation-section" data-alloc-root>
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+      <div>
+        <h2 class="h5 mb-1">Room Availability &amp; Allocation</h2>
+        <p class="text-muted small mb-0">
+          Requested: <strong><%= b.room_type_name || inv.requestedCategory || 'Standard' %></strong> ·
+          <%= formatDate(b.check_in) %> to <%= formatDate(b.check_out) %> ·
+          <strong><%= stayNights %></strong> night<%= stayNights === 1 ? '' : 's' %> ·
+          <strong><%= b.guests %></strong> guest<%= Number(b.guests) === 1 ? '' : 's' %> ·
+          Required rooms: <strong>1</strong>
+        </p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <span class="badge text-bg-dark">Total: <%= invCounts.total %></span>
+        <span class="badge text-bg-success">Available: <%= invCounts.available %></span>
+        <span class="badge text-bg-warning">Reserved: <%= invCounts.reserved %></span>
+        <span class="badge text-bg-danger">Occupied: <%= invCounts.occupied %></span>
+        <span class="badge text-bg-info">Cleaning: <%= invCounts.cleaning %></span>
+        <span class="badge text-bg-secondary">Maintenance: <%= invCounts.maintenance %></span>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Filter rooms by status">
+        <button type="button" class="btn btn-outline-secondary is-active" data-alloc-filter="ALL" aria-pressed="true">All Rooms</button>
+        <button type="button" class="btn btn-outline-secondary" data-alloc-filter="AVAILABLE" aria-pressed="false">Available</button>
+        <button type="button" class="btn btn-outline-secondary" data-alloc-filter="RESERVED" aria-pressed="false">Reserved</button>
+        <button type="button" class="btn btn-outline-secondary" data-alloc-filter="OCCUPIED" aria-pressed="false">Occupied</button>
+        <button type="button" class="btn btn-outline-secondary" data-alloc-filter="CLEANING" aria-pressed="false">Cleaning</button>
+        <button type="button" class="btn btn-outline-secondary" data-alloc-filter="MAINTENANCE" aria-pressed="false">Maintenance</button>
+      </div>
+      <button type="button" class="btn btn-outline-dark btn-sm" data-alloc-refresh>Refresh</button>
+    </div>
+
+    <% if (invRooms.length) { %>
+    <div class="alloc-grid mb-3" data-alloc-grid>
+      <% for (const r of invRooms) {
+        const statusBucket = normStatus(r);
+        const isEligible = r.eligible !== false && statusBucket === 'AVAILABLE';
+        const isSelected = preselectedRoom && String(preselectedRoom.id) === String(r.id);
+        const statusClass =
+          statusBucket === 'AVAILABLE' ? 'is-available' :
+          statusBucket === 'RESERVED' ? 'is-reserved' :
+          statusBucket === 'OCCUPIED' ? 'is-occupied' :
+          statusBucket === 'MAINTENANCE' ? 'is-maintenance' :
+          statusBucket === 'CLEANING' ? 'is-cleaning' : 'is-unavailable';
+        const roomCap = r.capacity || r.max_occupancy || r.room_type_capacity || '';
+        const roomType = r.room_type_name || r.category || '';
+        const opStatus = r.operational_status || r.status || statusBucket;
+        const dateAvailText = r.date_available === false || r.has_conflict ? 'Date conflict' : 'Dates open';
+        const unavailReason = r.ineligible_reason || r.reason || (!isEligible ? (statusBucket !== 'AVAILABLE' ? `Room is ${displayLabel(opStatus).toLowerCase()}` : 'Not eligible for this booking') : '');
+      %>
+      <button
+        type="button"
+        class="alloc-room <%= statusClass %><%= isEligible ? '' : ' is-unavailable' %><%= isSelected ? ' is-selected' : '' %>"
+        data-alloc-room="<%= r.id %>"
+        data-alloc-status="<%= statusBucket %>"
+        data-alloc-number="<%= r.number %>"
+        data-room-id="<%= r.id %>"
+        data-room-number="<%= r.number %>"
+        data-room-type="<%= roomType %>"
+        data-room-cap="<%= roomCap %>"
+        aria-pressed="<%= isSelected ? 'true' : 'false' %>"
+        <%= isEligible ? '' : 'disabled aria-disabled="true"' %>
+      >
+        <div class="d-flex justify-content-between align-items-center w-100">
+          <strong>Room <%= r.number %></strong>
+          <span class="alloc-select-indicator" aria-hidden="true"><%= isSelected ? 'Selected' : (isEligible ? 'Select' : 'Locked') %></span>
+        </div>
+        <div class="small text-muted"><%= roomType %><% if (r.floor != null) { %> · Floor <%= r.floor %><% } %></div>
+        <div class="small">Max <%= roomCap || '—' %> guests · <%= displayLabel(opStatus) %> · <%= dateAvailText %></div>
+        <% if (!isEligible && unavailReason) { %>
+        <div class="small text-danger mt-1"><%= unavailReason %></div>
+        <% } %>
+      </button>
+      <% } %>
+    </div>
+    <% } else { %>
+    <p class="text-muted small mb-3">No room inventory data is currently loaded for these dates. Refresh to check availability.</p>
+    <% } %>
+
+    <form
+      method="post"
+      action="<%= allocAction %>"
+      class="border-top pt-3"
+      data-alloc-form
+      data-confirm-kind="<%= allocKind %>"
+      data-confirm-payload="<%= JSON.stringify(allocPayload) %>"
+    >
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="room_id" value="<%= preselectedRoom ? preselectedRoom.id : '' %>" data-alloc-input>
+
+      <div class="row g-3 align-items-end">
+        <div class="col-lg-8">
+          <h3 class="h6 mb-2">Allocation Summary</h3>
+          <div class="row g-2 small">
+            <div class="col-sm-4">
+              <span class="text-muted d-block">Selected Room</span>
+              <strong data-alloc-summary="room" data-alloc-selected-label><%= preselectedRoom ? `Room ${preselectedRoom.number}` : 'None selected' %></strong>
+            </div>
+            <div class="col-sm-4">
+              <span class="text-muted d-block">Category</span>
+              <strong data-alloc-summary="category"><%= preselectedRoom ? (preselectedRoom.room_type_name || preselectedRoom.category || b.room_type_name) : '—' %></strong>
+            </div>
+            <div class="col-sm-4">
+              <span class="text-muted d-block">Capacity</span>
+              <strong data-alloc-summary="capacity"><%= preselectedRoom ? `${preselectedRoom.capacity || preselectedRoom.max_occupancy || preselectedRoom.room_type_capacity || '—'} guests` : '—' %></strong>
+            </div>
+            <div class="col-sm-4">
+              <span class="text-muted d-block">Dates</span>
+              <strong><%= datesSummaryText %></strong>
+            </div>
+            <div class="col-sm-4">
+              <span class="text-muted d-block">Total Payable</span>
+              <strong><%= inr(totalPayableVal) %></strong>
+            </div>
+            <div class="col-sm-4">
+              <span class="text-muted d-block">Payment Status</span>
+              <strong><%= paymentStatusLabel %></strong>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-4 text-lg-end">
+          <button type="submit" class="btn btn-primary" data-alloc-submit <%= preselectedRoom ? '' : 'disabled' %>>
+            <%= allocBtnLabel %>
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</section>
+<% } %>
+
+<div class="quick-actions mb-4">
+  <% if (b.status === 'PENDING') { %>
+  <form method="post" action="/panel/bookings/<%= b.id %>/reject/" data-confirm-kind="reject" data-confirm-payload="<%= JSON.stringify(rejectPayload) %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="reason" value="">
+    <button class="btn btn-outline-danger btn-sm">Reject Booking</button>
+  </form>
+  <% } %>
+  <% if (b.status === 'CONFIRMED') { %>
+  <form method="post" action="/panel/bookings/<%= b.id %>/checkin/" data-confirm-kind="checkin" data-confirm-payload="<%= JSON.stringify(checkinPayload) %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="require_explicit" value="1">
+    <input type="hidden" name="id_verified" value="">
+    <input type="hidden" name="room_ready" value="">
+    <input type="hidden" name="payment_acknowledged" value="">
+    <button class="btn btn-primary btn-sm">Check In</button>
+  </form>
+  <% } %>
+  <% if (b.status === 'CHECKED_IN') { %>
+  <form method="post" action="/panel/bookings/<%= b.id %>/checkout/" class="d-flex flex-wrap align-items-center gap-2" data-confirm-kind="checkout" data-confirm-payload="<%= JSON.stringify(checkoutPayload) %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="require_explicit" value="1">
+    <label class="form-check mb-0">
+      <input class="form-check-input" type="checkbox" name="allow_due" value="1">
+      <span class="form-check-label">Allow unpaid balance</span>
+    </label>
+    <button class="btn btn-primary btn-sm">Check Out</button>
+  </form>
+  <% } %>
+  <% if (b.status === 'PENDING' || b.status === 'CONFIRMED') { %>
+  <form method="post" action="/panel/bookings/<%= b.id %>/cancel/" class="d-flex flex-wrap align-items-center gap-2" data-confirm-kind="cancel" data-confirm-payload="<%= JSON.stringify(cancelPayload) %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="reason" value="">
+    <label class="form-check mb-0">
+      <input class="form-check-input" type="checkbox" name="waive" value="1">
+      <span class="form-check-label">Waive cancellation fee</span>
+    </label>
+    <button class="btn btn-outline-danger btn-sm">Cancel Reservation</button>
+  </form>
+  <% } %>
+  <a class="btn btn-outline-dark btn-sm" href="/panel/bookings/<%= b.id %>/invoice/">Invoice PDF</a>
+  <% if (b.status === 'CHECKED_OUT' || b.status === 'CANCELLED') { %>
+  <form method="post" action="/panel/bookings/<%= b.id %>/issue/" data-confirm-kind="modify" data-confirm-payload="<%= JSON.stringify(issuePayload) %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <button class="btn btn-outline-dark btn-sm">Issue final invoice</button>
+  </form>
+  <% } %>
+</div>
+
+<div class="dashboard-columns">
+  <div class="content-stack">
+    <section class="card card-body">
+      <h2 class="h5 mb-3">Bill summary</h2>
+      <%- include('../partials/bill', { bill }) %>
+    </section>
+    <section>
+      <div class="section-heading"><h2 class="h5">Payments and refunds</h2></div>
+      <%- include('../partials/paymentsTable', { payments, refunds, showBooking: false }) %>
+    </section>
+    <section class="surface dashboard-section">
+      <div class="section-heading"><h2 class="h5">Booking history</h2></div>
+      <ul class="history-list">
+        <% if (history.length) { %>
+          <% for (const h of history) { %>
+          <li><time><%= formatDateTime(h.created_at) %></time><span><%= h.actor_name || 'System' %> · <%= h.action %></span></li>
+          <% } %>
+        <% } else { %>
+          <li>No changes recorded.</li>
+        <% } %>
+      </ul>
+    </section>
+  </div>
+  <aside class="content-stack">
+    <% if (bill.balance > 0) { %>
+    <form method="post" action="/panel/bookings/<%= b.id %>/pay/" class="card form-card" data-confirm-kind="payment" data-confirm-payload="<%= JSON.stringify(paymentPayload) %>">
+      <div class="card-body">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <h2 class="h5 mb-2">Record payment received</h2>
+        <p class="text-muted">Record cash physically collected at the hotel. A receipt is available after saving.</p>
+        <%- include('../partials/formFields', { fields: payFields }) %>
+        <button class="btn btn-primary">Record payment</button>
+      </div>
+    </form>
+    <% } %>
+    <% if (bill.net_paid > 0) { %>
+    <form method="post" action="/panel/bookings/<%= b.id %>/refund/" class="card form-card" data-confirm-kind="danger" data-confirm-payload="<%= JSON.stringify(refundPayload) %>">
+      <div class="card-body">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <h2 class="h5 mb-2">Record a refund</h2>
+        <p class="text-muted">Confirm the manual cash refund has been handed to the guest. Refunds cannot exceed the eligible credit.</p>
+        <%- include('../partials/formFields', { fields: refundFields }) %>
+        <button class="btn btn-outline-danger">Record refund</button>
+      </div>
+    </form>
+    <% } %>
+    <% if (b.status === 'PENDING' || b.status === 'CONFIRMED') { %>
+    <form method="post" action="/panel/bookings/<%= b.id %>/modify/" class="card form-card" data-confirm-kind="modify" data-confirm-payload="<%= JSON.stringify(modifyPayload) %>">
+      <div class="card-body">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <h2 class="h5 mb-3">Update booking</h2>
+        <%- include('../partials/formFields', { fields: modifyFields }) %>
+        <button class="btn btn-primary">Save changes</button>
+      </div>
+    </form>
+    <% } %>
+  </aside>
+</div>
+
 <%- include('../layouts/bottom') %>

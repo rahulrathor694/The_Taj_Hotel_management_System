@@ -1,0 +1,662 @@
+<%- include('../layouts/top', { heading: 'Website Management' }) %>
+<%
+  const tabs = [
+    ['general', 'General Information'],
+    ['contact', 'Contact & Support'],
+    ['homepage', 'Homepage'],
+    ['about', 'About Us'],
+    ['rooms', 'Rooms & Suites'],
+    ['dining', 'Dining'],
+    ['banquets', 'Banquets & Events'],
+    ['amenities', 'Amenities'],
+    ['media', 'Gallery & Media'],
+    ['header_footer', 'Header & Footer'],
+    ['faqs', 'FAQs'],
+    ['policies', 'Policies & Legal'],
+    ['seo', 'SEO & Metadata'],
+    ['announcements', 'Announcements'],
+    ['revisions', 'Revision History'],
+  ];
+
+  const validTabKeys = new Set(tabs.map(([k]) => k));
+  const currentTab = (typeof activeTab === 'string' && validTabKeys.has(activeTab)) ? activeTab : 'general';
+  const allSections = (typeof sections !== 'undefined' && sections) ? sections : ((typeof cms !== 'undefined' && cms) ? cms : {});
+  const metaMap = (typeof sectionMeta !== 'undefined' && sectionMeta) ? sectionMeta : {};
+  const mediaList = Array.isArray(typeof mediaItems !== 'undefined' ? mediaItems : (typeof media !== 'undefined' ? media : null))
+    ? (typeof mediaItems !== 'undefined' ? mediaItems : media) : [];
+  const faqList = Array.isArray(typeof faqs !== 'undefined' ? faqs : null) ? faqs : [];
+  const announcementList = Array.isArray(typeof announcements !== 'undefined' ? announcements : null) ? announcements : [];
+  const revisionList = Array.isArray(typeof revisions !== 'undefined' ? revisions : null) ? revisions : [];
+
+  const sec = (key) => (allSections && allSections[key] && typeof allSections[key] === 'object') ? allSections[key] : {};
+  const meta = (key) => (metaMap && metaMap[key] && typeof metaMap[key] === 'object') ? metaMap[key] : {};
+  const isChecked = (val, fallback = false) => {
+    if (val === undefined || val === null || val === '') return fallback;
+    return val === true || val === '1' || val === 'true' || val === 'on';
+  };
+
+  const sectionForms = {
+    general: {
+      title: 'General Information',
+      desc: 'Core hotel identity, branding assets, and property overview.',
+      fields: [
+        { name: 'hotel_name', label: 'Hotel Name', type: 'text', col: 'col-md-6', placeholder: 'THE TAJ' },
+        { name: 'tagline', label: 'Tagline', type: 'text', col: 'col-md-6', placeholder: 'Heritage Luxury in Udaipur' },
+        { name: 'logo_url', label: 'Logo Path / URL', type: 'text', col: 'col-md-6', placeholder: '/img/logo-mark.png' },
+        { name: 'favicon_url', label: 'Favicon Path / URL', type: 'text', col: 'col-md-6', placeholder: '/img/logo-mark.png' },
+        { name: 'checkin_time', label: 'Standard Check-in Time', type: 'text', col: 'col-md-4', placeholder: '14:00' },
+        { name: 'checkout_time', label: 'Standard Check-out Time', type: 'text', col: 'col-md-4', placeholder: '11:00' },
+        { name: 'currency_label', label: 'Display Currency', type: 'text', col: 'col-md-4', placeholder: 'INR (₹)' },
+        { name: 'short_description', label: 'Property Summary', type: 'textarea', rows: 3, col: 'col-12' },
+      ],
+    },
+    contact: {
+      title: 'Contact & Support',
+      desc: 'Public address, reservations desk phone, email, and social channels.',
+      fields: [
+        { name: 'phone', label: 'Reservations Phone', type: 'text', col: 'col-md-6', placeholder: '+91 294 242 0000' },
+        { name: 'email', label: 'Reservations Email', type: 'email', col: 'col-md-6', placeholder: 'reservations@thetaj.example' },
+        { name: 'support_phone', label: '24/7 Concierge / Support Phone', type: 'text', col: 'col-md-6' },
+        { name: 'support_email', label: 'Guest Support Email', type: 'email', col: 'col-md-6' },
+        { name: 'address', label: 'Full Street Address', type: 'text', col: 'col-md-8' },
+        { name: 'address_short', label: 'Footer Short Location', type: 'text', col: 'col-md-4', placeholder: 'Udaipur, Rajasthan, India' },
+        { name: 'city', label: 'City', type: 'text', col: 'col-md-4' },
+        { name: 'state', label: 'State', type: 'text', col: 'col-md-4' },
+        { name: 'pin_code', label: 'PIN Code', type: 'text', col: 'col-md-4' },
+        { name: 'map_embed_url', label: 'Google Maps Embed / Directions URL', type: 'url', col: 'col-12' },
+      ],
+    },
+    homepage: {
+      title: 'Homepage',
+      desc: 'Hero banner copy, primary call-to-action, and featured highlights.',
+      fields: [
+        { name: 'hero_eyebrow', label: 'Hero Eyebrow', type: 'text', col: 'col-md-4', placeholder: 'Udaipur · Heritage Palace' },
+        { name: 'hero_title', label: 'Hero Headline', type: 'text', col: 'col-md-8' },
+        { name: 'hero_subtitle', label: 'Hero Subtitle', type: 'textarea', rows: 2, col: 'col-12' },
+        { name: 'hero_image_url', label: 'Hero Image Path / URL', type: 'text', col: 'col-md-6', placeholder: '/img/hero-banner.jpg' },
+        { name: 'hero_cta_label', label: 'Primary CTA Label', type: 'text', col: 'col-md-3', placeholder: 'Book Your Stay' },
+        { name: 'hero_cta_url', label: 'Primary CTA URL', type: 'text', col: 'col-md-3', placeholder: '/search/' },
+        { name: 'intro_heading', label: 'Welcome Section Heading', type: 'text', col: 'col-md-6' },
+        { name: 'intro_body', label: 'Welcome Section Copy', type: 'textarea', rows: 3, col: 'col-12' },
+      ],
+    },
+    about: {
+      title: 'About Us',
+      desc: 'Heritage story, architecture narrative, and hospitality philosophy.',
+      fields: [
+        { name: 'page_title', label: 'Page Heading', type: 'text', col: 'col-md-6', placeholder: 'Our Heritage' },
+        { name: 'subtitle', label: 'Subtitle', type: 'text', col: 'col-md-6' },
+        { name: 'story_body', label: 'Heritage Story', type: 'textarea', rows: 5, col: 'col-12' },
+        { name: 'highlights', label: 'Key Milestones / Awards (one per line)', type: 'textarea', rows: 3, col: 'col-12' },
+      ],
+    },
+    rooms: {
+      title: 'Rooms & Suites',
+      desc: 'Introductory copy and booking guidance for the public Rooms & Suites page.',
+      fields: [
+        { name: 'page_title', label: 'Page Heading', type: 'text', col: 'col-md-6', placeholder: 'Rooms & Suites' },
+        { name: 'subtitle', label: 'Subtitle', type: 'text', col: 'col-md-6' },
+        { name: 'intro_body', label: 'Page Introduction', type: 'textarea', rows: 3, col: 'col-12' },
+        { name: 'inclusions_note', label: 'Standard Stay Inclusions', type: 'textarea', rows: 2, col: 'col-12' },
+      ],
+    },
+    dining: {
+      title: 'Dining',
+      desc: 'Signature restaurants, culinary philosophy, and table reservation details.',
+      fields: [
+        { name: 'page_title', label: 'Page Heading', type: 'text', col: 'col-md-6', placeholder: 'Dining & Culinary' },
+        { name: 'subtitle', label: 'Subtitle', type: 'text', col: 'col-md-6' },
+        { name: 'intro_body', label: 'Culinary Overview', type: 'textarea', rows: 3, col: 'col-12' },
+        { name: 'hours_note', label: 'Dining Hours & Dress Code', type: 'textarea', rows: 2, col: 'col-12' },
+      ],
+    },
+    banquets: {
+      title: 'Banquets & Events',
+      desc: 'Weddings, royal banquets, and executive conference spaces.',
+      fields: [
+        { name: 'page_title', label: 'Page Heading', type: 'text', col: 'col-md-6', placeholder: 'Banquets & Events' },
+        { name: 'subtitle', label: 'Subtitle', type: 'text', col: 'col-md-6' },
+        { name: 'intro_body', label: 'Events Overview', type: 'textarea', rows: 3, col: 'col-12' },
+        { name: 'inquiry_note', label: 'Event Inquiry Note', type: 'textarea', rows: 2, col: 'col-12' },
+      ],
+    },
+    amenities: {
+      title: 'Amenities',
+      desc: 'Spa, wellness, pool, concierge, and guest experiences.',
+      fields: [
+        { name: 'page_title', label: 'Page Heading', type: 'text', col: 'col-md-6', placeholder: 'Amenities & Experiences' },
+        { name: 'subtitle', label: 'Subtitle', type: 'text', col: 'col-md-6' },
+        { name: 'intro_body', label: 'Amenities Overview', type: 'textarea', rows: 3, col: 'col-12' },
+      ],
+    },
+    header_footer: {
+      title: 'Header & Footer',
+      desc: 'Navigation labels, footer description, copyright, social links, and Staff Login visibility.',
+      fields: [
+        { name: 'nav_home_label', label: 'Home Nav Label', type: 'text', col: 'col-md-3', placeholder: 'Home' },
+        { name: 'nav_rooms_label', label: 'Rooms Nav Label', type: 'text', col: 'col-md-3', placeholder: 'Rooms & Suites' },
+        { name: 'nav_dining_label', label: 'Dining Nav Label', type: 'text', col: 'col-md-3', placeholder: 'Dining' },
+        { name: 'nav_events_label', label: 'Events Nav Label', type: 'text', col: 'col-md-3', placeholder: 'Events' },
+        { name: 'nav_amenities_label', label: 'Amenities Nav Label', type: 'text', col: 'col-md-3', placeholder: 'Amenities' },
+        { name: 'nav_gallery_label', label: 'Gallery Nav Label', type: 'text', col: 'col-md-3', placeholder: 'Gallery' },
+        { name: 'nav_about_label', label: 'About Nav Label', type: 'text', col: 'col-md-3', placeholder: 'About' },
+        { name: 'nav_contact_label', label: 'Contact Nav Label', type: 'text', col: 'col-md-3', placeholder: 'Contact' },
+        { name: 'book_now_label', label: 'Book Now Button Label', type: 'text', col: 'col-md-4', placeholder: 'Book Now' },
+        { name: 'employee_login_label', label: 'Employee Login Label', type: 'text', col: 'col-md-4', placeholder: 'Staff Login' },
+        { name: 'quick_links_title', label: 'Quick Links Column Title', type: 'text', col: 'col-md-4', placeholder: 'Quick Links' },
+        { name: 'footer_description', label: 'Footer Description', type: 'textarea', rows: 2, col: 'col-12' },
+        { name: 'copyright_text', label: 'Copyright Text', type: 'text', col: 'col-md-6', placeholder: '© 2026 THE TAJ. All rights reserved.' },
+        { name: 'instagram_url', label: 'Instagram URL', type: 'url', col: 'col-md-6' },
+        { name: 'facebook_url', label: 'Facebook URL', type: 'url', col: 'col-md-4' },
+        { name: 'twitter_url', label: 'X / Twitter URL', type: 'url', col: 'col-md-4' },
+        { name: 'linkedin_url', label: 'LinkedIn URL', type: 'url', col: 'col-md-4' },
+      ],
+      toggles: [
+        { name: 'show_quick_links', label: 'Show Quick Links column in footer', defaultVal: true },
+        { name: 'show_employee_login', label: 'Show Staff Login link in footer', defaultVal: true },
+        { name: 'show_header_employee_login', label: 'Show Staff Login link in public header', defaultVal: false },
+      ],
+    },
+    seo: {
+      title: 'SEO & Metadata',
+      desc: 'Default search engine title, meta description, Open Graph tags, and indexing directive.',
+      fields: [
+        { name: 'meta_title', label: 'Default / Homepage Meta Title', type: 'text', col: 'col-md-6' },
+        { name: 'robots', label: 'Public Pages Robots Directive', type: 'select', col: 'col-md-6', options: ['index, follow', 'noindex, follow', 'index, nofollow', 'noindex, nofollow'] },
+        { name: 'meta_description', label: 'Default Meta Description', type: 'textarea', rows: 2, col: 'col-12' },
+        { name: 'og_title', label: 'Open Graph Title (og:title)', type: 'text', col: 'col-md-6' },
+        { name: 'og_description', label: 'Open Graph Description (og:description)', type: 'textarea', rows: 2, col: 'col-12' },
+      ],
+    },
+  };
+%>
+
+<section class="rms-page">
+  <header class="page-intro">
+    <div>
+      <h1>Website Management</h1>
+      <p>Manage public pages, branding, media, policies, SEO and announcements without code changes.</p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <a href="/?preview=1" target="_blank" rel="noopener noreferrer" class="btn btn-outline-dark btn-sm">Preview Public Site</a>
+    </div>
+  </header>
+
+  <div data-tabs data-pms-tabs>
+    <div class="nav nav-tabs flex-nowrap overflow-auto mb-3" role="tablist" aria-label="Website management sections">
+      <% for (const [key, label] of tabs) { %>
+        <button
+          type="button"
+          class="nav-link text-nowrap <%= currentTab === key ? 'active' : '' %>"
+          role="tab"
+          aria-selected="<%= currentTab === key ? 'true' : 'false' %>"
+          data-wm-tab="<%= key %>"
+          data-tab-target="wm-panel-<%= key %>"><%= label %></button>
+      <% } %>
+    </div>
+
+    <% for (const [key, cfg] of Object.entries(sectionForms)) { %>
+      <% const values = sec(key); const m = meta(key); %>
+      <section data-tab-panel id="wm-panel-<%= key %>" <%= currentTab !== key ? 'hidden' : '' %> class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div>
+              <h2 class="h5 mb-1"><%= cfg.title %></h2>
+              <p class="text-muted small mb-0"><%= cfg.desc %></p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge <%= m.hasDraft ? 'text-bg-warning' : 'text-bg-success' %>"><%= m.hasDraft ? 'Unpublished Draft' : 'Published' %></span>
+              <% if (m.updatedAt) { %><span class="small text-muted">Updated <%= m.updatedAt %></span><% } %>
+            </div>
+          </div>
+
+          <form method="post" action="/panel/website/save/" data-unsaved-watch>
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="section" value="<%= key %>">
+            <div class="row g-3">
+              <% for (const f of cfg.fields) { %>
+                <div class="col-12 <%= f.col || 'col-md-6' %>">
+                  <label class="form-label small fw-semibold" for="wm-<%= key %>-<%= f.name %>"><%= f.label %></label>
+                  <% if (f.type === 'textarea') { %>
+                    <textarea class="form-control form-control-sm" id="wm-<%= key %>-<%= f.name %>" name="<%= f.name %>" rows="<%= f.rows || 3 %>" placeholder="<%= f.placeholder || '' %>"><%= values[f.name] || '' %></textarea>
+                  <% } else if (f.type === 'select') { %>
+                    <select class="form-select form-select-sm" id="wm-<%= key %>-<%= f.name %>" name="<%= f.name %>">
+                      <% for (const opt of f.options) { %>
+                        <option value="<%= opt %>" <%= (values[f.name] || f.options[0]) === opt ? 'selected' : '' %>><%= opt %></option>
+                      <% } %>
+                    </select>
+                  <% } else { %>
+                    <input class="form-control form-control-sm" id="wm-<%= key %>-<%= f.name %>" type="<%= f.type || 'text' %>" name="<%= f.name %>" value="<%= values[f.name] || '' %>" placeholder="<%= f.placeholder || '' %>">
+                  <% } %>
+                </div>
+              <% } %>
+
+              <% if (Array.isArray(cfg.toggles) && cfg.toggles.length) { %>
+                <div class="col-12">
+                  <div class="border rounded p-3 bg-light">
+                    <div class="small fw-semibold mb-2">Visibility Options</div>
+                    <div class="d-flex flex-wrap gap-3">
+                      <% for (const t of cfg.toggles) { %>
+                        <div class="form-check form-switch mb-0">
+                          <input type="hidden" name="<%= t.name %>" value="0">
+                          <input class="form-check-input" type="checkbox" role="switch" id="wm-<%= key %>-<%= t.name %>" name="<%= t.name %>" value="1" <%= isChecked(values[t.name], t.defaultVal) ? 'checked' : '' %>>
+                          <label class="form-check-label small" for="wm-<%= key %>-<%= t.name %>"><%= t.label %></label>
+                        </div>
+                      <% } %>
+                    </div>
+                  </div>
+                </div>
+              <% } %>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 align-items-center mt-3 pt-3 border-top">
+              <button type="submit" name="intent" value="draft" class="btn btn-outline-dark btn-sm">Save Draft</button>
+              <button type="submit" name="intent" value="publish" class="btn btn-primary btn-sm">Publish</button>
+              <button type="submit" name="intent" value="reset" class="btn btn-outline-secondary btn-sm">Reset Draft</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    <% } %>
+
+    <% const policyValues = sec('policies'); const policyMeta = meta('policies'); %>
+    <section data-tab-panel id="wm-panel-policies" <%= currentTab !== 'policies' ? 'hidden' : '' %> class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+          <div>
+            <h2 class="h5 mb-1">Policies &amp; Legal</h2>
+            <p class="text-muted small mb-0">Guest terms, privacy, cancellation rules, and cash-only payment notice.</p>
+          </div>
+          <span class="badge <%= policyMeta.hasDraft ? 'text-bg-warning' : 'text-bg-success' %>"><%= policyMeta.hasDraft ? 'Unpublished Draft' : 'Published' %></span>
+        </div>
+
+        <div class="alert alert-light border small mb-3" role="note">
+          <strong>Cash-Only Settlement Policy:</strong> THE TAJ accepts <strong>Cash / Pay at Hotel</strong> only. Ensure this notice remains accurate across booking and check-in disclosures.
+        </div>
+
+        <form method="post" action="/panel/website/save/" data-unsaved-watch>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="section" value="policies">
+          <div class="row g-3">
+            <div class="col-12 col-md-4">
+              <label class="form-label small fw-semibold" for="wm-policies-effective_date">Effective Date</label>
+              <input class="form-control form-control-sm" id="wm-policies-effective_date" type="date" name="effective_date" value="<%= policyValues.effective_date || '' %>">
+            </div>
+            <div class="col-12 col-md-8">
+              <label class="form-label small fw-semibold" for="wm-policies-cash_only_notice">Cash-Only Payment Notice</label>
+              <input class="form-control form-control-sm" id="wm-policies-cash_only_notice" type="text" name="cash_only_notice" value="<%= policyValues.cash_only_notice || 'All reservations and on-property charges are settled in Cash / Pay at Hotel.' %>">
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold" for="wm-policies-cancellation_policy">Cancellation Policy</label>
+              <textarea class="form-control form-control-sm" id="wm-policies-cancellation_policy" name="cancellation_policy" rows="3"><%= policyValues.cancellation_policy || '' %></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold" for="wm-policies-checkin_checkout_policy">Check-in &amp; Check-out Policy</label>
+              <textarea class="form-control form-control-sm" id="wm-policies-checkin_checkout_policy" name="checkin_checkout_policy" rows="3"><%= policyValues.checkin_checkout_policy || '' %></textarea>
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label small fw-semibold" for="wm-policies-privacy_policy">Privacy Policy</label>
+              <textarea class="form-control form-control-sm" id="wm-policies-privacy_policy" name="privacy_policy" rows="4"><%= policyValues.privacy_policy || '' %></textarea>
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label small fw-semibold" for="wm-policies-terms_conditions">Terms &amp; Conditions</label>
+              <textarea class="form-control form-control-sm" id="wm-policies-terms_conditions" name="terms_conditions" rows="4"><%= policyValues.terms_conditions || '' %></textarea>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 align-items-center mt-3 pt-3 border-top">
+            <button type="submit" name="intent" value="draft" class="btn btn-outline-dark btn-sm">Save Draft</button>
+            <button type="submit" name="intent" value="publish" class="btn btn-primary btn-sm">Publish</button>
+            <button type="submit" name="intent" value="reset" class="btn btn-outline-secondary btn-sm">Reset Draft</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section data-tab-panel id="wm-panel-media" <%= currentTab !== 'media' ? 'hidden' : '' %> class="card mb-3">
+      <div class="card-body">
+        <div class="mb-3">
+          <h2 class="h5 mb-1">Gallery &amp; Media Library</h2>
+          <p class="text-muted small mb-0">Upload images, assign target pages, and manage visibility.</p>
+        </div>
+
+        <form method="post" action="/panel/website/media/upload/?_csrf=<%= encodeURIComponent(csrfToken) %>" enctype="multipart/form-data" class="border rounded p-3 bg-light mb-4" data-unsaved-watch>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-3">
+              <label class="form-label small fw-semibold" for="wm-media-file">Image File</label>
+              <input class="form-control form-control-sm" id="wm-media-file" type="file" name="image" accept="image/*" required>
+            </div>
+            <div class="col-12 col-md-3">
+              <label class="form-label small fw-semibold" for="wm-media-title">Title</label>
+              <input class="form-control form-control-sm" id="wm-media-title" type="text" name="title" placeholder="Courtyard Suite" required>
+            </div>
+            <div class="col-12 col-md-2">
+              <label class="form-label small fw-semibold" for="wm-media-alt">Alt Text</label>
+              <input class="form-control form-control-sm" id="wm-media-alt" type="text" name="alt_text" placeholder="Describe image">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold" for="wm-media-category">Category</label>
+              <select class="form-select form-select-sm" id="wm-media-category" name="category">
+                <option value="gallery">Gallery</option>
+                <option value="rooms">Rooms</option>
+                <option value="dining">Dining</option>
+                <option value="banquets">Banquets</option>
+                <option value="amenities">Amenities</option>
+                <option value="hero">Hero / Banner</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold" for="wm-media-page">Page</label>
+              <select class="form-select form-select-sm" id="wm-media-page" name="page_key">
+                <option value="gallery">Gallery</option>
+                <option value="homepage">Homepage</option>
+                <option value="rooms">Rooms</option>
+                <option value="dining">Dining</option>
+                <option value="banquets">Banquets</option>
+                <option value="about">About</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold" for="wm-media-order">Order</label>
+              <input class="form-control form-control-sm" id="wm-media-order" type="number" name="sort_order" value="0" min="0">
+            </div>
+            <div class="col-6 col-md-2">
+              <div class="form-check form-switch mb-1">
+                <input type="hidden" name="is_visible" value="0">
+                <input class="form-check-input" type="checkbox" role="switch" id="wm-media-visible" name="is_visible" value="1" checked>
+                <label class="form-check-label small" for="wm-media-visible">Visible</label>
+              </div>
+            </div>
+            <div class="col-12 col-md-auto ms-auto">
+              <button type="submit" class="btn btn-primary btn-sm">Upload Media</button>
+            </div>
+          </div>
+        </form>
+
+        <% if (!mediaList.length) { %>
+          <p class="text-muted small mb-0">No media items uploaded yet.</p>
+        <% } else { %>
+          <div class="row g-3">
+            <% for (const item of mediaList) { %>
+              <div class="col-12 col-md-6 col-xl-4">
+                <div class="card h-100 border">
+                  <img src="<%= item.file_path || item.url || item.image_url %>" alt="<%= item.alt_text || item.title || '' %>" class="card-img-top object-fit-cover" style="height: 150px;">
+                  <div class="card-body p-2">
+                    <form method="post" action="/panel/website/media/update/" data-unsaved-watch>
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <input type="hidden" name="id" value="<%= item.id %>">
+                      <div class="row g-2">
+                        <div class="col-12">
+                          <input class="form-control form-control-sm" type="text" name="title" value="<%= item.title || '' %>" placeholder="Title" aria-label="Media title">
+                        </div>
+                        <div class="col-12">
+                          <input class="form-control form-control-sm" type="text" name="alt_text" value="<%= item.alt_text || '' %>" placeholder="Alt text" aria-label="Alt text">
+                        </div>
+                        <div class="col-6">
+                          <input class="form-control form-control-sm" type="text" name="category" value="<%= item.category || 'gallery' %>" placeholder="Category" aria-label="Category">
+                        </div>
+                        <div class="col-6">
+                          <input class="form-control form-control-sm" type="text" name="page_key" value="<%= item.page_key || 'gallery' %>" placeholder="Page" aria-label="Page">
+                        </div>
+                        <div class="col-5">
+                          <input class="form-control form-control-sm" type="number" name="sort_order" value="<%= Number(item.sort_order || 0) %>" min="0" aria-label="Sort order">
+                        </div>
+                        <div class="col-7 d-flex align-items-center">
+                          <div class="form-check form-switch mb-0">
+                            <input type="hidden" name="is_visible" value="0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="wm-media-vis-<%= item.id %>" name="is_visible" value="1" <%= isChecked(item.is_visible, true) ? 'checked' : '' %>>
+                            <label class="form-check-label small" for="wm-media-vis-<%= item.id %>">Visible</label>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
+                        <button type="submit" class="btn btn-outline-dark btn-sm">Save</button>
+                    </form>
+                        <form method="post" action="/panel/website/media/delete/" class="m-0">
+                          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                          <input type="hidden" name="id" value="<%= item.id %>">
+                          <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Delete this media item?">Delete</button>
+                        </form>
+                      </div>
+                  </div>
+                </div>
+              </div>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+    </section>
+
+    <section data-tab-panel id="wm-panel-faqs" <%= currentTab !== 'faqs' ? 'hidden' : '' %> class="card mb-3">
+      <div class="card-body">
+        <div class="mb-3">
+          <h2 class="h5 mb-1">Frequently Asked Questions</h2>
+          <p class="text-muted small mb-0">Manage guest FAQs displayed on the public FAQ page.</p>
+        </div>
+
+        <form method="post" action="/panel/website/faqs/save/" class="border rounded p-3 bg-light mb-4" data-unsaved-watch>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="row g-2">
+            <div class="col-12 col-md-6">
+              <label class="form-label small fw-semibold" for="wm-faq-question">Question</label>
+              <input class="form-control form-control-sm" id="wm-faq-question" type="text" name="question" required>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold" for="wm-faq-category">Category</label>
+              <input class="form-control form-control-sm" id="wm-faq-category" type="text" name="category" value="General">
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold" for="wm-faq-order">Sort Order</label>
+              <input class="form-control form-control-sm" id="wm-faq-order" type="number" name="sort_order" value="0" min="0">
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold" for="wm-faq-answer">Answer</label>
+              <textarea class="form-control form-control-sm" id="wm-faq-answer" name="answer" rows="2" required></textarea>
+            </div>
+            <div class="col-12 d-flex justify-content-between align-items-center mt-2">
+              <div class="form-check form-switch mb-0">
+                <input type="hidden" name="is_visible" value="0">
+                <input class="form-check-input" type="checkbox" role="switch" id="wm-faq-visible" name="is_visible" value="1" checked>
+                <label class="form-check-label small" for="wm-faq-visible">Visible on public site</label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Add FAQ</button>
+            </div>
+          </div>
+        </form>
+
+        <% if (!faqList.length) { %>
+          <p class="text-muted small mb-0">No FAQs configured yet.</p>
+        <% } else { %>
+          <div class="d-flex flex-column gap-2">
+            <% for (const faq of faqList) { %>
+              <div class="border rounded p-3">
+                <form method="post" action="/panel/website/faqs/save/" data-unsaved-watch>
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="id" value="<%= faq.id %>">
+                  <div class="row g-2">
+                    <div class="col-12 col-md-6">
+                      <input class="form-control form-control-sm" type="text" name="question" value="<%= faq.question || '' %>" required aria-label="FAQ question">
+                    </div>
+                    <div class="col-6 col-md-3">
+                      <input class="form-control form-control-sm" type="text" name="category" value="<%= faq.category || 'General' %>" aria-label="FAQ category">
+                    </div>
+                    <div class="col-6 col-md-3">
+                      <input class="form-control form-control-sm" type="number" name="sort_order" value="<%= Number(faq.sort_order || 0) %>" min="0" aria-label="Sort order">
+                    </div>
+                    <div class="col-12">
+                      <textarea class="form-control form-control-sm" name="answer" rows="2" required aria-label="FAQ answer"><%= faq.answer || '' %></textarea>
+                    </div>
+                  </div>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                    <div class="form-check form-switch mb-0">
+                      <input type="hidden" name="is_visible" value="0">
+                      <input class="form-check-input" type="checkbox" role="switch" id="wm-faq-vis-<%= faq.id %>" name="is_visible" value="1" <%= isChecked(faq.is_visible, true) ? 'checked' : '' %>>
+                      <label class="form-check-label small" for="wm-faq-vis-<%= faq.id %>">Visible</label>
+                    </div>
+                    <div class="d-flex gap-2">
+                      <button type="submit" class="btn btn-outline-dark btn-sm">Update</button>
+                </form>
+                      <form method="post" action="/panel/website/faqs/delete/" class="m-0">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="id" value="<%= faq.id %>">
+                        <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Delete this FAQ?">Delete</button>
+                      </form>
+                    </div>
+                  </div>
+              </div>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+    </section>
+
+    <section data-tab-panel id="wm-panel-announcements" <%= currentTab !== 'announcements' ? 'hidden' : '' %> class="card mb-3">
+      <div class="card-body">
+        <div class="mb-3">
+          <h2 class="h5 mb-1">Announcements &amp; Offers Banner</h2>
+          <p class="text-muted small mb-0">Schedule seasonal notices, offers, or operational advisories with start and end dates.</p>
+        </div>
+
+        <form method="post" action="/panel/website/announcements/save/" class="border rounded p-3 bg-light mb-4" data-unsaved-watch>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="row g-2">
+            <div class="col-12 col-md-4">
+              <label class="form-label small fw-semibold" for="wm-ann-title">Title</label>
+              <input class="form-control form-control-sm" id="wm-ann-title" type="text" name="title" required>
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold" for="wm-ann-badge">Badge</label>
+              <input class="form-control form-control-sm" id="wm-ann-badge" type="text" name="badge_text" placeholder="Seasonal Offer">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold" for="wm-ann-start">Start Date</label>
+              <input class="form-control form-control-sm" id="wm-ann-start" type="date" name="start_date">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold" for="wm-ann-end">End Date</label>
+              <input class="form-control form-control-sm" id="wm-ann-end" type="date" name="end_date">
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label small fw-semibold" for="wm-ann-message">Message</label>
+              <input class="form-control form-control-sm" id="wm-ann-message" type="text" name="message" required>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold" for="wm-ann-link-label">Link Label</label>
+              <input class="form-control form-control-sm" id="wm-ann-link-label" type="text" name="link_label" placeholder="Explore">
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold" for="wm-ann-link-url">Link URL</label>
+              <input class="form-control form-control-sm" id="wm-ann-link-url" type="text" name="link_url" placeholder="/rooms/">
+            </div>
+            <div class="col-12 d-flex justify-content-between align-items-center mt-2">
+              <div class="form-check form-switch mb-0">
+                <input type="hidden" name="is_active" value="0">
+                <input class="form-check-input" type="checkbox" role="switch" id="wm-ann-active" name="is_active" value="1" checked>
+                <label class="form-check-label small" for="wm-ann-active">Active</label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Create Announcement</button>
+            </div>
+          </div>
+        </form>
+
+        <% if (!announcementList.length) { %>
+          <p class="text-muted small mb-0">No announcements scheduled.</p>
+        <% } else { %>
+          <div class="d-flex flex-column gap-2">
+            <% for (const ann of announcementList) { %>
+              <div class="border rounded p-3">
+                <form method="post" action="/panel/website/announcements/save/" data-unsaved-watch>
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="id" value="<%= ann.id %>">
+                  <div class="row g-2">
+                    <div class="col-12 col-md-4">
+                      <input class="form-control form-control-sm" type="text" name="title" value="<%= ann.title || '' %>" required aria-label="Announcement title">
+                    </div>
+                    <div class="col-6 col-md-4">
+                      <input class="form-control form-control-sm" type="text" name="badge_text" value="<%= ann.badge_text || '' %>" placeholder="Badge" aria-label="Badge">
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <input class="form-control form-control-sm" type="date" name="start_date" value="<%= ann.start_date ? String(ann.start_date).slice(0, 10) : '' %>" aria-label="Start date">
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <input class="form-control form-control-sm" type="date" name="end_date" value="<%= ann.end_date ? String(ann.end_date).slice(0, 10) : '' %>" aria-label="End date">
+                    </div>
+                    <div class="col-12 col-md-6">
+                      <input class="form-control form-control-sm" type="text" name="message" value="<%= ann.message || '' %>" required aria-label="Message">
+                    </div>
+                    <div class="col-6 col-md-3">
+                      <input class="form-control form-control-sm" type="text" name="link_label" value="<%= ann.link_label || '' %>" placeholder="Link label" aria-label="Link label">
+                    </div>
+                    <div class="col-6 col-md-3">
+                      <input class="form-control form-control-sm" type="text" name="link_url" value="<%= ann.link_url || '' %>" placeholder="/rooms/" aria-label="Link URL">
+                    </div>
+                  </div>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                    <div class="form-check form-switch mb-0">
+                      <input type="hidden" name="is_active" value="0">
+                      <input class="form-check-input" type="checkbox" role="switch" id="wm-ann-act-<%= ann.id %>" name="is_active" value="1" <%= isChecked(ann.is_active, true) ? 'checked' : '' %>>
+                      <label class="form-check-label small" for="wm-ann-act-<%= ann.id %>">Active</label>
+                    </div>
+                    <div class="d-flex gap-2">
+                      <button type="submit" class="btn btn-outline-dark btn-sm">Save</button>
+                </form>
+                      <form method="post" action="/panel/website/announcements/delete/" class="m-0">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="id" value="<%= ann.id %>">
+                        <button type="submit" class="btn btn-outline-danger btn-sm" data-confirm="Delete this announcement?">Delete</button>
+                      </form>
+                    </div>
+                  </div>
+              </div>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+    </section>
+
+    <section data-tab-panel id="wm-panel-revisions" <%= currentTab !== 'revisions' ? 'hidden' : '' %> class="card mb-3">
+      <div class="card-body">
+        <div class="mb-3">
+          <h2 class="h5 mb-1">Revision History</h2>
+          <p class="text-muted small mb-0">Audit log of CMS section updates with one-click draft restoration.</p>
+        </div>
+        <% if (!revisionList.length) { %>
+          <p class="text-muted small mb-0">No revisions recorded yet.</p>
+        <% } else { %>
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Section</th>
+                  <th>Status / Action</th>
+                  <th>Updated By</th>
+                  <th class="text-end">Restore</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% for (const rev of revisionList) { %>
+                  <tr>
+                    <td class="small text-nowrap"><%= rev.created_at || rev.updated_at || '—' %></td>
+                    <td class="small fw-semibold"><%= rev.section || rev.section_key || '—' %></td>
+                    <td class="small"><span class="badge text-bg-light border text-dark"><%= rev.action || rev.status || 'saved' %></span></td>
+                    <td class="small"><%= rev.author_name || rev.updated_by_name || 'Admin' %></td>
+                    <td class="text-end">
+                      <form method="post" action="/panel/website/revisions/restore/" class="d-inline m-0">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="revision_id" value="<%= rev.id %>">
+                        <button type="submit" class="btn btn-outline-dark btn-sm" data-confirm="Restore this revision into draft?">Restore</button>
+                      </form>
+                    </td>
+                  </tr>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </div>
+    </section>
+  </div>
+</section>
+
+<%- include('../layouts/bottom') %>

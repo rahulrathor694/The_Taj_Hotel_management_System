@@ -1,5 +1,64 @@
 <%- include('../layouts/top') %>
-<header class="page-intro"><div><p class="page-eyebrow">Discover the hotel</p><h1><%= title %></h1><p>Explore the hotel’s spaces and services.</p></div></header>
-<div class="row g-4"><% if (items.length) { %><% for (const i of items) { %><div class="col-md-6"><figure class="tile"><img src="<%= mediaUrl(i.image) %>" alt="<%= i.title %>"><figcaption><strong><%= i.title %></strong><br><span><%= i.text %></span></figcaption></figure></div><% } %><% } else { %><div class="col-12"><div class="empty-state">Content coming soon.</div></div><% } %></div>
-<p class="mt-4">For enquiries call <a href="tel:<%= site.phone %>"><%= site.phone %></a> or email <a href="mailto:<%= site.email %>"><%= site.email %></a>.</p>
+<%
+const cmsData = (typeof cms !== 'undefined' && cms) ? cms : {};
+const preview = Boolean(typeof isCmsPreview !== 'undefined' && isCmsPreview);
+const secKey = (typeof sectionKey === 'string' && sectionKey) ? sectionKey : '';
+const rawSectionCms = (secKey === 'facilities' ? (cmsData.amenities || cmsData.facilities) : cmsData[secKey]) || {};
+const sectionCms = (preview && rawSectionCms.draft) ? { ...rawSectionCms, ...rawSectionCms.draft } : rawSectionCms;
+const displayTitle = sectionCms.heading || title;
+const displaySubtitle = sectionCms.summary || sectionCms.description || 'Review available spaces and services, or contact our team to arrange your visit.';
+
+const rawCmsMedia = (typeof cmsMedia !== 'undefined' && Array.isArray(cmsMedia)) ? cmsMedia : [];
+const matchingMedia = rawCmsMedia.filter((m) => {
+  if (!m || m.is_active === false || m.is_active === 0) return false;
+  if (!preview && m.status && String(m.status).toUpperCase() !== 'PUBLISHED') return false;
+  if (!secKey || secKey === 'gallery') return true;
+  const cat = String(m.section || m.category || '').toLowerCase();
+  return cat === secKey || (secKey === 'facilities' && cat === 'amenities');
+});
+const baseItems = (typeof items !== 'undefined' && Array.isArray(items)) ? items : [];
+const displayItems = [...matchingMedia, ...baseItems];
+%>
+<header class="page-intro">
+  <div>
+    <h1><%= displayTitle %></h1>
+    <p><%= displaySubtitle %></p>
+  </div>
+</header>
+
+<% if (displayTitle.toLowerCase().includes('dining') || displayTitle.toLowerCase().includes('restaurant')) { %>
+<section class="support-callout">
+  <div>
+    <h2 class="h3">Restaurant Reservations</h2>
+    <p class="mb-0">Browse the menu, reserve a table, or order room service during your stay. All dining charges are settled at the hotel.</p>
+  </div>
+  <a class="btn btn-primary" href="/operations/restaurant/">Menus &amp; Table Reservations</a>
+</section>
+<% } else if (displayTitle.toLowerCase().includes('banquet') || displayTitle.toLowerCase().includes('wedding')) { %>
+<section class="support-callout">
+  <div>
+    <h2 class="h3">Event &amp; Banquet Enquiries</h2>
+    <p class="mb-0">Provide your event date, expected guest count, catering, and seating requirements to receive a tailored quotation.</p>
+  </div>
+  <a class="btn btn-primary" href="/operations/banquet/">Banquet Availability &amp; Enquiries</a>
+</section>
+<% } %>
+
+<div class="row g-4">
+  <% if (displayItems.length) { %>
+    <% for (const i of displayItems) { %>
+      <div class="col-md-6">
+        <figure class="tile">
+          <% if (i.image || i.image_path || i.url) { %>
+            <img src="<%= mediaUrl(i.image || i.image_path || i.url) %>" alt="<%= i.alt_text || i.title || displayTitle %>" loading="lazy" decoding="async">
+          <% } %>
+          <figcaption><strong><%= i.title || i.caption || '' %></strong><% if (i.text || i.description) { %><br><span><%= i.text || i.description %></span><% } %></figcaption>
+        </figure>
+      </div>
+    <% } %>
+  <% } else { %>
+    <div class="col-12"><div class="empty-state">No items are currently listed. Please contact the hotel for service and facility details.</div></div>
+  <% } %>
+</div>
+<p class="mt-4">For reservations or enquiries, call <a href="tel:<%= site.phone %>"><%= site.phone %></a> or email <a href="mailto:<%= site.email %>"><%= site.email %></a>.</p>
 <%- include('../layouts/bottom') %>

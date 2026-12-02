@@ -3,6 +3,9 @@ const auth = require("../controllers/authController");
 const { requireAuth } = require("../middleware/auth");
 
 const router = express.Router();
+const employee = require("../controllers/employeeController");
+router.get("/activate/:token/", employee.activate);
+router.post("/activate/:token/", employee.activate);
 
 router.get("/login/", auth.loginGet);
 router.post("/login/", auth.loginPost);

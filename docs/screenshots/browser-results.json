@@ -1,0 +1,189 @@
+{
+  "base": "http://localhost:8011",
+  "isolatedSampleData": true,
+  "results": [
+    {
+      "name": "dashboard",
+      "url": "/panel/",
+      "status": 200,
+      "title": "Good morning, Aditi",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "dashboard-list.png"
+      ]
+    },
+    {
+      "name": "reservations",
+      "url": "/staff/bookings/",
+      "status": 200,
+      "title": "Reservations",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "reservations-list.png"
+      ]
+    },
+    {
+      "name": "front-desk",
+      "url": "/staff/front-desk/",
+      "status": 200,
+      "title": "Front Desk – Check-in / Check-out",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "front-desk-list.png"
+      ]
+    },
+    {
+      "name": "rooms",
+      "url": "/staff/rooms/",
+      "status": 200,
+      "title": "Rooms & Inventory",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "rooms-list.png",
+        "rooms-drawer.png"
+      ]
+    },
+    {
+      "name": "guests",
+      "url": "/panel/customers/",
+      "status": 200,
+      "title": "Guests Management",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "guests-list.png"
+      ]
+    },
+    {
+      "name": "housekeeping-maintenance",
+      "url": "/staff/tasks/?scope=management",
+      "status": 200,
+      "title": "Housekeeping & Maintenance",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "housekeeping-maintenance-list.png",
+        "housekeeping-maintenance-drawer.png"
+      ]
+    },
+    {
+      "name": "my-tasks",
+      "url": "/staff/tasks/?scope=mine",
+      "status": 200,
+      "title": "Housekeeping & Maintenance",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "my-tasks-list.png",
+        "my-tasks-drawer.png"
+      ]
+    },
+    {
+      "name": "restaurant",
+      "url": "/operations/restaurant/",
+      "status": 200,
+      "title": "Restaurant & Kitchen",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "restaurant-list.png",
+        "restaurant-drawer.png"
+      ]
+    },
+    {
+      "name": "events",
+      "url": "/operations/banquet/",
+      "status": 500,
+      "title": "We’re having trouble right now.",
+      "overflow": false,
+      "active": 0,
+      "screenshots": [
+        "events-list.png"
+      ]
+    },
+    {
+      "name": "service-requests",
+      "url": "/staff/services/",
+      "status": 200,
+      "title": "Service requests",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "service-requests-list.png"
+      ]
+    },
+    {
+      "name": "complaints",
+      "url": "/staff/complaints/",
+      "status": 200,
+      "title": "Complaints and support",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "complaints-list.png"
+      ]
+    },
+    {
+      "name": "billing",
+      "url": "/panel/payments/",
+      "status": 200,
+      "title": "Billing & Finance",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "billing-list.png",
+        "billing-drawer.png"
+      ]
+    },
+    {
+      "name": "employees",
+      "url": "/panel/staff/",
+      "status": 200,
+      "title": "Employees & HR",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "employees-list.png",
+        "employees-drawer.png"
+      ]
+    },
+    {
+      "name": "shifts",
+      "url": "/operations/workforce/",
+      "status": 200,
+      "title": "Workforce Management",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "shifts-list.png"
+      ]
+    },
+    {
+      "name": "reports",
+      "url": "/panel/reports/",
+      "status": 200,
+      "title": "Reports & Analytics",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "reports-list.png"
+      ]
+    },
+    {
+      "name": "settings",
+      "url": "/panel/settings/",
+      "status": 200,
+      "title": "",
+      "overflow": false,
+      "active": 1,
+      "screenshots": [
+        "settings-list.png"
+      ]
+    }
+  ],
+  "errors": []
+}

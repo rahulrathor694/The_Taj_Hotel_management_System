@@ -1,3 +1,21 @@
 ﻿<%- include('../layouts/top', { heading: title }) %>
-<div class="card form-card mx-auto"><div class="card-body"><p class="page-eyebrow">Account security</p><h1 class="h3 mb-3">Reset your password</h1><p class="text-muted">We’ll send a secure link if an account matches your email address.</p><form method="post"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><%- include('../partials/formFields', { fields }) %><button class="btn btn-primary">Send reset link</button></form><a class="d-inline-block mt-3" href="/login/">Back to sign in</a></div></div>
+<div class="auth-shell mx-auto" style="max-width: 440px;">
+  <section class="auth-card card shadow-sm border-0">
+    <div class="card-body p-4 p-md-5">
+      <div class="text-center mb-4">
+        <img class="auth-mark mb-3" src="/img/logo-mark.png" alt="<%= site.hotel_name %>" width="48" height="48">
+        <h1 class="h3 mb-2">Reset your password</h1>
+        <p class="text-muted small mb-0">We’ll send a secure link if an account matches your email address.</p>
+      </div>
+      <form method="post">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <%- include('../partials/formFields', { fields }) %>
+        <button type="submit" class="btn btn-primary w-100 mt-2">Send reset link</button>
+      </form>
+      <div class="mt-3 pt-3 border-top text-center small">
+        <a href="/login/">Back to sign in</a>
+      </div>
+    </div>
+  </section>
+</div>
 <%- include('../layouts/bottom') %>

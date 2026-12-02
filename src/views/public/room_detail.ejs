@@ -1,7 +1,98 @@
 <%- include('../layouts/top') %>
-<header class="page-intro"><div><p class="page-eyebrow">Rooms &amp; suites</p><h1><%= type.name %></h1><p><%= type.description %></p></div><div class="room-price-block"><span class="price"><%= inr(type.price) %></span><small>per night + GST · up to <%= type.capacity %> guests</small></div></header>
-<% if (type.images.length) { %><div class="row g-3 mb-4"><% for (const img of type.images) { %><div class="col-md-4"><img class="photo" src="<%= mediaUrl(img.image) %>" alt="<%= img.caption || type.name %>"></div><% } %></div><% } %>
-<div class="room-detail-meta mb-4"><% if (type.amenities.length) { %><% for (const a of type.amenities) { %><span class="chip"><%= a %></span><% } %><% } else { %><span class="text-muted">Contact us for room facilities.</span><% } %></div>
-<section class="card form-card mb-5"><div class="card-body"><div class="section-heading"><div><p class="page-eyebrow">Plan your stay</p><h2 class="h3">Check availability</h2></div></div><%- include('../partials/searchForm', { form: searchForm }) %></div></section>
-<section><div class="section-heading"><div><p class="page-eyebrow">Guest feedback</p><h2 class="h3">Room reviews</h2></div></div><% if (reviews.length) { %><% for (const r of reviews) { %><article class="card mb-2"><div class="card-body"><span class="gold"><%= stars(r.rating) %></span><p class="mt-2 mb-1"><%= r.comment %></p><small class="text-muted"><%= r.customer_name %></small></div></article><% } %><% } else { %><div class="empty-state">No reviews for this category yet.</div><% } %></section>
+<header class="page-intro">
+  <div>
+    <h1><%= type.name %></h1>
+    <p><%= type.description %></p>
+  </div>
+  <div class="room-price-block">
+    <span class="price"><%= inr(type.price) %></span>
+    <small>per night, before configured taxes &middot; up to <%= type.capacity %> guests</small>
+  </div>
+</header>
+
+<% const validImages = (type.images || []).filter(img => img && (img.image || img.path)); %>
+<% if (validImages.length) { %>
+<div class="row g-3 mb-4">
+  <% validImages.forEach((img, idx) => { %>
+    <div class="col-md-4"><img class="photo" src="<%= mediaUrl(img.image || img.path) %>" alt="<%= img.caption || type.name %>" <%= idx > 0 ? 'loading="lazy"' : '' %> decoding="async"></div>
+  <% }); %>
+</div>
+<% } %>
+
+<section class="room-specifications mb-4">
+  <div class="row g-4 align-items-start">
+    <div class="col-lg-8">
+      <div class="surface p-4 mb-4">
+        <h2 class="h4 mb-3">Room Specifications &amp; Facilities</h2>
+        <dl class="booking-facts mb-4">
+          <div><dt>Maximum Occupancy</dt><dd><%= type.capacity %> guest(s) (adults &amp; children)</dd></div>
+          <% if (type.bed_type) { %><div><dt>Bed Configuration</dt><dd><%= type.bed_type %></dd></div><% } %>
+          <% if (type.size_sqm) { %><div><dt>Room Size</dt><dd><%= type.size_sqm %> sq m</dd></div><% } %>
+          <div><dt>Check-in / Check-out</dt><dd><%= site.check_in_time || '14:00' %> / <%= site.check_out_time || '11:00' %></dd></div>
+        </dl>
+        <h3 class="h6 mb-2">Room &amp; Bathroom Amenities</h3>
+        <div class="room-detail-meta mb-3">
+          <% if (type.amenities.length) { %>
+            <% for (const a of type.amenities) { %><span class="chip"><%= a %></span><% } %>
+          <% } else { %>
+            <span class="text-muted">Essential room and bath amenities included.</span>
+          <% } %>
+        </div>
+        <div class="row g-3 small text-muted mt-2">
+          <div class="col-md-6"><strong>Wi-Fi &amp; Entertainment:</strong> Complimentary high-speed Wi-Fi and flat-screen TV.</div>
+          <div class="col-md-6"><strong>Meal Options:</strong> Room Only, Breakfast Included, or Half Board selectable at stay configuration.</div>
+          <div class="col-md-6"><strong>Accessibility:</strong> Elevator access and assistance available on request; see <a href="/policies/accessibility/">Accessibility</a>.</div>
+          <div class="col-md-6"><strong>Cancellation Policy:</strong> Free up to <%= site.free_cancel_hours %> hours before arrival; <%= Number(site.cancel_fee_percent) %>% fee thereafter. <a href="/policies/booking/">Full Policy</a>.</div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="col-lg-4">
+      <div class="surface p-4">
+        <h2 class="h5 mb-2">Book This Room Category</h2>
+        <p class="price mb-2"><%= inr(type.price) %> <small>/ night + GST</small></p>
+        <p class="small text-muted mb-3">Configure your stay dates, occupancy, meal plan, and optional services without logging in first.</p>
+        <a class="btn btn-primary w-100 mb-3" href="/reserve/<%= type.id %>/?<%= queryString %>">Select Room &amp; Configure Stay</a>
+        <div class="guest-payment-note">
+          <strong>Pay at Hotel · Cash Only</strong>
+          <p class="mb-0 small">No online payment step. Settle at reception upon arrival.</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section class="card form-card mb-4">
+  <div class="card-body">
+    <div class="section-heading">
+      <div>
+        <h2 class="h3">Check Availability</h2>
+        <p>Select your check-in and check-out dates to view live pricing.</p>
+      </div>
+    </div>
+    <%- include('../partials/searchForm', { form: searchForm }) %>
+  </div>
+</section>
+
+<section>
+  <div class="section-heading">
+    <div>
+      <h2 class="h3">Guest Reviews</h2>
+      <p>Verified feedback for this room category.</p>
+    </div>
+  </div>
+  <% if (reviews.length) { %>
+    <% for (const r of reviews) { %>
+      <article class="card mb-2">
+        <div class="card-body">
+          <span class="gold"><%= stars(r.rating) %></span>
+          <p class="mt-2 mb-1"><%= r.comment %></p>
+          <small class="text-muted"><%= r.customer_name %></small>
+        </div>
+      </article>
+    <% } %>
+  <% } else { %>
+    <div class="empty-state">No reviews for this room category yet.</div>
+  <% } %>
+</section>
 <%- include('../layouts/bottom') %>

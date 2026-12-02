@@ -8,7 +8,9 @@ async function initDatabase() {
     const schemaPath = path.join(env.rootDir, "database", "schema_postgres.sql");
     const schemaSql = fs.readFileSync(schemaPath, "utf8");
     const pool = getPool();
-    await pool.query(schemaSql);
+    if (pool.embedded) await pool.embedded.exec(schemaSql);
+    else await pool.query(schemaSql);
+    await require("./upgradeDb").upgradeDatabase();
     console.log("Supabase/PostgreSQL schema initialized cleanly.");
     return;
   }
@@ -31,6 +33,7 @@ async function initDatabase() {
     );
     await conn.query(`USE \`${env.db.database}\``);
     await conn.query(schemaSql);
+    await require("./upgradeDb").upgradeDatabase();
     console.log(`MySQL database '${env.db.database}' and all tables are ready.`);
   } finally {
     await conn.end();

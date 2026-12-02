@@ -3,6 +3,7 @@ const path = require("path");
 const env = require("../config/env");
 const { pool, query, queryOne, withTransaction } = require("../config/database");
 const { hashPassword } = require("../utils/password");
+const { addTestUser } = require("./addTestUser");
 const rules = require("../services/rulesService");
 
 const DEMO_PASSWORD = "Taj@Demo2026";
@@ -76,24 +77,37 @@ async function seedDemo() {
         "9000000002",
         "RECEPTION",
         ["view_bookings", "checkin_checkout", "update_room_status", "complaints", "service_requests", "manage_payments"],
+        "RECEPTIONIST",
+        "Reception executive",
       ],
-      ["housekeeping@thetaj.example", "Meena Kumari", "9000000003", "HOUSEKEEPING", ["housekeeping"]],
-      ["maintenance@thetaj.example", "Imran Khan", "9000000004", "MAINTENANCE", ["maintenance"]],
-      ["accounts@thetaj.example", "Neha Iyer", "9000000005", "ACCOUNTS", ["view_bookings", "manage_payments", "view_reports"]],
+      ["housekeeping@thetaj.example", "Meena Kumari", "9000000003", "HOUSEKEEPING", ["housekeeping"], "HOUSEKEEPING_STAFF", "Housekeeping executive"],
+      ["maintenance@thetaj.example", "Imran Khan", "9000000004", "MAINTENANCE", ["maintenance"], "MAINTENANCE_STAFF", "Maintenance executive"],
+      ["accounts@thetaj.example", "Neha Iyer", "9000000005", "ACCOUNTS", ["view_bookings", "manage_payments", "view_reports"], "ACCOUNTS_STAFF", "Accounts executive"],
+      ["manager@thetaj.example", "Vikram Singh", "9000000007", "MANAGEMENT", ["view_bookings", "checkin_checkout", "update_room_status", "complaints", "service_requests", "manage_payments", "housekeeping", "maintenance", "view_reports"], "HOTEL_MANAGER", "Hotel Manager"],
+      ["deptmanager@thetaj.example", "Ananya Rao", "9000000008", "HOUSEKEEPING", ["housekeeping", "maintenance", "service_requests"], "DEPARTMENT_MANAGER", "Department Manager"],
+      ["restaurant@thetaj.example", "Manish Gupta", "9000000009", "RESTAURANT", ["restaurant"], "RESTAURANT_STAFF", "Restaurant Staff"],
     ];
 
     const staffMap = {};
-    for (const [email, fullName, mobile, dept, perms] of staffSpecs) {
+    for (const [email, fullName, mobile, dept, perms, roleName, designation] of staffSpecs) {
       const user = await ensureUser(conn, { email, fullName, role: "STAFF", mobile, passwordHash });
-      staffMap[dept] = user;
+      if (!staffMap[dept]) staffMap[dept] = user;
       const sp = await queryOne("SELECT id FROM staff WHERE user_id = ?", [user.id], conn);
       if (!sp) {
-        const designation = `${dept.charAt(0) + dept.slice(1).toLowerCase()} executive`;
         await query(
           "INSERT INTO staff (user_id, department, designation, permissions, salary, joined_on) VALUES (?, ?, ?, ?, 28000.00, '2025-04-01')",
           [user.id, dept, designation, JSON.stringify(perms)],
           conn
         );
+      }
+      if (roleName) {
+        const r = await queryOne("SELECT id FROM roles WHERE name = ?", [roleName], conn);
+        if (r) {
+          const existingRole = await queryOne("SELECT user_id FROM user_roles WHERE user_id = ? AND role_id = ?", [user.id, r.id], conn);
+          if (!existingRole) {
+            await query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [user.id, r.id], conn);
+          }
+        }
       }
     }
 
@@ -405,7 +419,10 @@ async function seedDemo() {
     }
   });
 
+  if (process.env.ENABLE_MANUAL_TEST_ACCOUNT === "true") await addTestUser();
+
   console.log(`Demo data ready. Password for demo accounts: ${DEMO_PASSWORD}`);
+
 }
 
 if (require.main === module) {

@@ -1,5 +1,38 @@
 <%- include('../layouts/top') %>
-<header class="page-intro"><div><p class="page-eyebrow">Guest information</p><h1>Frequently asked questions</h1><p>Answers to common questions about your stay.</p></div></header>
-<div class="faq-list"><% if (faqs.length) { %><% for (const f of faqs) { %><details class="faq-item"><summary><%= f.question %></summary><div class="faq-answer"><%- nl2br(f.answer) %></div></details><% } %><% } else { %><div class="empty-state">No FAQs yet.</div><% } %></div>
-<div class="support-callout"><div><h2 class="h4">Need more help?</h2><p class="mb-0">Contact the guest support team.</p></div><a class="btn btn-gold" href="/account/support/">Submit a support ticket</a></div>
+<%
+const preview = Boolean(typeof isCmsPreview !== 'undefined' && isCmsPreview);
+const cmsFaqList = (typeof cmsFaqs !== 'undefined' && Array.isArray(cmsFaqs))
+  ? cmsFaqs.filter((f) => f && (preview || !f.status || String(f.status).toUpperCase() === 'PUBLISHED') && f.is_active !== false && f.is_active !== 0)
+  : [];
+const baseFaqs = (typeof faqs !== 'undefined' && Array.isArray(faqs)) ? faqs : [];
+const seenQuestions = new Set(baseFaqs.map((f) => String(f.question || '').trim().toLowerCase()));
+const mergedFaqs = [...baseFaqs, ...cmsFaqList.filter((f) => !seenQuestions.has(String(f.question || '').trim().toLowerCase()))];
+%>
+<header class="page-intro">
+  <div>
+    <h1>Frequently Asked Questions</h1>
+    <p>Answers to common questions regarding reservations, check-in, and hotel services.</p>
+  </div>
+</header>
+
+<div class="faq-list">
+  <% if (mergedFaqs.length) { %>
+    <% for (const f of mergedFaqs) { %>
+      <details class="faq-item">
+        <summary><%= f.question %></summary>
+        <div class="faq-answer"><%- nl2br(f.answer) %></div>
+      </details>
+    <% } %>
+  <% } else { %>
+    <div class="empty-state">No frequently asked questions are listed yet.</div>
+  <% } %>
+</div>
+
+<div class="support-callout">
+  <div>
+    <h2 class="h4">Need Additional Assistance?</h2>
+    <p class="mb-0">Reach out to our guest support team.</p>
+  </div>
+  <a class="btn btn-primary" href="/account/support/">Submit a Support Ticket</a>
+</div>
 <%- include('../layouts/bottom') %>

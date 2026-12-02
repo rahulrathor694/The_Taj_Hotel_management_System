@@ -1,9 +1,10 @@
 const { query, queryOne, withTransaction } = require("../config/database");
-const { ID_TYPES, PAYMENT_METHODS, REVIEW_KINDS } = require("../config/constants");
+const { BOOKING_STATUSES, ID_TYPES, PAYMENT_METHODS, REVIEW_KINDS } = require("../config/constants");
 const { audit } = require("../services/auditService");
 const billingService = require("../services/billingService");
 const bookingService = require("../services/bookingService");
 const pdfService = require("../services/pdfService");
+const rules = require("../services/rulesService");
 const { getSiteSettings } = require("../services/siteService");
 const { normalizeFields, buildSearchFormData } = require("../utils/formHelpers");
 const { cleanMobile, isValidIdLast4, isValidPinCode, isCardNumberLike, parsePositiveInt } = require("../utils/validators");
@@ -41,14 +42,15 @@ async function sendInvoicePdf(res, booking) {
 function buildPaymentFields(values = {}, errors = {}) {
   return normalizeFields(
     [
+      { name: "idempotency_key", type: "hidden", value: require("crypto").randomUUID() },
       { name: "amount", label: "Amount", type: "number", step: "0.01", min: 1, required: true },
       { name: "method", label: "Method", type: "select", options: PAYMENT_METHODS, required: true },
       {
         name: "reference",
-        label: "UPI / card transaction reference",
+        label: "Cash collection note",
         type: "text",
         maxLength: 60,
-        helpText: "Never enter a card number, CVV, PIN or OTP.",
+        helpText: "Optional desk or reconciliation reference.",
       },
     ],
     values,
@@ -58,8 +60,10 @@ function buildPaymentFields(values = {}, errors = {}) {
 
 async function dashboard(req, res, next) {
   try {
-    const upcoming = await query(
-      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name
+    const upcomingRows = await query(
+      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name, rt.capacity,
+              (SELECT image FROM room_images WHERE room_type_id = rt.id ORDER BY position, id LIMIT 1) AS room_cover,
+              COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id AND p.status = 'SUCCESS'), 0) AS paid_amount
        FROM bookings b
        JOIN rooms r ON b.room_id = r.id
        JOIN room_types rt ON r.room_type_id = rt.id
@@ -67,6 +71,44 @@ async function dashboard(req, res, next) {
        ORDER BY b.check_in ASC`,
       [req.user.id]
     );
+    const calcNights = (ci, co) => Math.max(1, Math.round((new Date(co) - new Date(ci)) / 86400000));
+    const upcoming = upcomingRows.map((b) => ({
+      ...b,
+      nights: calcNights(b.check_in, b.check_out),
+    }));
+    const upcomingStays = upcoming.filter((b) => b.status === "PENDING" || b.status === "CONFIRMED");
+
+    const pastStaysRows = await query(
+      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name, rt.capacity,
+              (SELECT image FROM room_images WHERE room_type_id = rt.id ORDER BY position, id LIMIT 1) AS room_cover,
+              COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id AND p.status = 'SUCCESS'), 0) AS paid_amount
+       FROM bookings b
+       JOIN rooms r ON b.room_id = r.id
+       JOIN room_types rt ON r.room_type_id = rt.id
+       WHERE b.customer_id = ? AND b.status = 'CHECKED_OUT'
+       ORDER BY b.check_out DESC`,
+      [req.user.id]
+    );
+    const pastStays = pastStaysRows.map((b) => ({
+      ...b,
+      nights: calcNights(b.check_in, b.check_out),
+    }));
+
+    const cancelledStaysRows = await query(
+      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name, rt.capacity,
+              (SELECT image FROM room_images WHERE room_type_id = rt.id ORDER BY position, id LIMIT 1) AS room_cover
+       FROM bookings b
+       JOIN rooms r ON b.room_id = r.id
+       JOIN room_types rt ON r.room_type_id = rt.id
+       WHERE b.customer_id = ? AND b.status = 'CANCELLED'
+       ORDER BY b.check_in DESC`,
+      [req.user.id]
+    );
+    const cancelledStays = cancelledStaysRows.map((b) => ({
+      ...b,
+      nights: calcNights(b.check_in, b.check_out),
+    }));
+
     const counts = await queryOne(
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN status = 'CHECKED_OUT' THEN 1 ELSE 0 END) AS stays
@@ -77,12 +119,79 @@ async function dashboard(req, res, next) {
       "SELECT COUNT(*) AS cnt FROM support_tickets WHERE customer_id = ? AND status <> 'CLOSED'",
       [req.user.id]
     );
+    const recentNotifications = await query(
+      "SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 4",
+      [req.user.id]
+    );
+    const invoiceCount = await queryOne(
+      "SELECT COUNT(*) AS cnt FROM invoices i JOIN bookings b ON i.booking_id = b.id WHERE b.customer_id = ?",
+      [req.user.id]
+    );
+    const paidCount = await queryOne(
+      "SELECT COUNT(*) AS cnt FROM payments p JOIN bookings b ON p.booking_id = b.id WHERE b.customer_id = ? AND p.status = 'SUCCESS'",
+      [req.user.id]
+    );
+    const latestInvoiceRow = await queryOne(
+      `SELECT b.id AS booking_id
+       FROM bookings b
+       WHERE b.customer_id = ?
+         AND (EXISTS (SELECT 1 FROM invoices i WHERE i.booking_id = b.id)
+              OR EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id AND p.status = 'SUCCESS'))
+       ORDER BY b.created_at DESC, b.id DESC
+       LIMIT 1`,
+      [req.user.id]
+    );
+
+    const recentServiceOrders = await query(
+      `SELECT so.id, so.booking_id, s.name AS service_name, b.reference AS booking_ref, so.created_at, so.status
+       FROM service_orders so
+       JOIN bookings b ON so.booking_id = b.id
+       JOIN services s ON so.service_id = s.id
+       WHERE b.customer_id = ?
+       ORDER BY so.created_at DESC
+       LIMIT 4`,
+      [req.user.id]
+    );
+    const recentTickets = await query(
+      `SELECT st.id, st.subject, st.created_at, st.status
+       FROM support_tickets st
+       WHERE st.customer_id = ?
+       ORDER BY st.created_at DESC
+       LIMIT 4`,
+      [req.user.id]
+    );
+    const recentActivity = [
+      ...recentServiceOrders.map((o) => ({
+        title: o.service_name,
+        subtitle: `Service Request · ${o.booking_ref}`,
+        timestamp: o.created_at,
+        status: o.status,
+        href: `/account/bookings/${o.booking_id}/`,
+      })),
+      ...recentTickets.map((t) => ({
+        title: t.subject,
+        subtitle: `Support Ticket #${t.id}`,
+        timestamp: t.created_at,
+        status: t.status,
+        href: `/account/support/${t.id}/`,
+      })),
+    ]
+      .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+      .slice(0, 4);
+
     res.render("customer/dashboard", {
       title: "Your stay",
       upcoming,
+      upcomingStays,
+      pastStays,
+      cancelledStays,
       total: Number(counts?.total || 0),
       stays: Number(counts?.stays || 0),
       tickets: Number(ticketCnt?.cnt || 0),
+      recentNotifications,
+      recentActivity,
+      hasInvoices: Number(invoiceCount?.cnt || 0) > 0 || Number(paidCount?.cnt || 0) > 0,
+      latestInvoiceBookingId: latestInvoiceRow?.booking_id || null,
     });
   } catch (err) {
     next(err);
@@ -299,13 +408,29 @@ async function book(req, res, next) {
 
 async function bookingList(req, res, next) {
   try {
+    const q = String(req.query.q || "").trim();
+    const rawStatus = String(req.query.status || "").trim().toUpperCase();
+    const status = BOOKING_STATUSES.includes(rawStatus) ? rawStatus : "";
+
+    const where = ["b.customer_id = ?"];
+    const params = [req.user.id];
+    if (status) {
+      where.push("b.status = ?");
+      params.push(status);
+    }
+    if (q) {
+      where.push("(b.reference LIKE ? OR rt.name LIKE ?)");
+      const like = `%${q}%`;
+      params.push(like, like);
+    }
+
     const bookings = await query(
       `SELECT b.*, r.number AS room_number, rt.name AS room_type_name
        FROM bookings b
        JOIN rooms r ON b.room_id = r.id
        JOIN room_types rt ON r.room_type_id = rt.id
-       WHERE b.customer_id = ? ORDER BY b.created_at DESC`,
-      [req.user.id]
+       WHERE ${where.join(" AND ")} ORDER BY b.created_at DESC`,
+      params
     );
     const payments = await query(
       `SELECT p.*, b.reference AS booking_reference
@@ -325,6 +450,9 @@ async function bookingList(req, res, next) {
       payments,
       refunds,
       showBooking: true,
+      q,
+      status,
+      statuses: BOOKING_STATUSES,
     });
   } catch (err) {
     next(err);
@@ -365,6 +493,7 @@ async function bookingDetail(req, res, next) {
       payments,
       refunds,
       showBooking: false,
+      confirmed: req.query.confirmed === "1",
     });
   } catch (err) {
     next(err);
@@ -475,38 +604,8 @@ async function bookingCancel(req, res, next) {
   }
 }
 
-async function pay(req, res, next) {
-  try {
-    const obj = await ownBooking(req.user.id, req.params.pk);
-    if (!obj) return res.status(404).render("errors/404");
-
-    const amount = Number(req.body.amount);
-    const method = String(req.body.method || "").trim();
-    const reference = String(req.body.reference || "").trim();
-
-    if (obj.status === "CANCELLED" && Number(obj.cancellation_fee) === 0) {
-      req.flash("error", "Nothing is payable on this booking.");
-    } else if (!Number.isFinite(amount) || amount < 1 || !["UPI", "CARD", "CASH"].includes(method)) {
-      req.flash("error", "Enter a valid payment amount and method.");
-    } else if (isCardNumberLike(reference)) {
-      req.flash("error", "That looks like a card number. Enter the transaction reference.");
-    } else {
-      try {
-        await billingService.recordPayment(obj.id, { amount, method, reference });
-        await audit(req, `Submitted payment for ${obj.reference}`);
-        req.flash("info", "Payment submitted. It stays PENDING until the hotel verifies it.");
-      } catch (err) {
-        if (err instanceof billingService.PaymentError) {
-          req.flash("error", err.message);
-        } else {
-          throw err;
-        }
-      }
-    }
-    return res.redirect(`/account/bookings/${obj.id}/`);
-  } catch (err) {
-    return next(err);
-  }
+function pay(req, res) {
+  return res.status(405).send("Pay at Hotel only. Cash collections are recorded by authorized hotel staff.");
 }
 
 async function orderService(req, res, next) {
@@ -780,6 +879,320 @@ async function ticket(req, res, next) {
   }
 }
 
+async function checkout(req, res, next) {
+  try {
+    const pending = req.session?.pendingBooking;
+    if (!pending || !parsePositiveInt(pending.roomTypeId)) {
+      req.flash("info", "Select a room category and configure your stay first.");
+      return res.redirect("/search/");
+    }
+
+    const roomType = await queryOne("SELECT * FROM room_types WHERE id = ? AND is_active = 1", [pending.roomTypeId]);
+    if (!roomType) {
+      delete req.session.pendingBooking;
+      req.flash("error", "Selected room category is no longer available.");
+      return res.redirect("/search/");
+    }
+    const cover = await queryOne("SELECT * FROM room_images WHERE room_type_id = ? ORDER BY position, id LIMIT 1", [roomType.id]);
+    roomType.cover = cover;
+
+    const services = await query("SELECT * FROM services WHERE is_active = 1 ORDER BY name");
+    const selectedServices = services.filter((s) => (pending.serviceIds || []).includes(Number(s.id)));
+    const profile = await queryOne("SELECT * FROM customers WHERE user_id = ?", [req.user.id]);
+
+    const nights = rules.validateStay(pending.checkIn, pending.checkOut);
+    const roomsCount = Math.max(1, Math.min(6, Number(pending.roomsCount || 1)));
+    const totalGuests = Number(pending.adults || 2) + Number(pending.children || 0);
+    const guestsPerRoom = Math.ceil(totalGuests / roomsCount);
+
+    const availableRooms = await bookingService.availableRooms(pending.checkIn, pending.checkOut, guestsPerRoom, roomType.id, null);
+    let offer = null;
+    if (pending.offerCode) {
+      try {
+        offer = await bookingService.findOffer(pending.offerCode, pending.checkIn, pending.checkOut);
+      } catch {
+        offer = null;
+      }
+    }
+    const baseQuote = await bookingService.price(roomType.price, pending.checkIn, pending.checkOut, offer ? Number(offer.percent) : 0);
+    const mealPerNight = pending.mealPlan === "BREAKFAST" ? 650 : pending.mealPlan === "HALF_BOARD" ? 1450 : 0;
+    const mealCharge = mealPerNight * totalGuests * nights;
+    const extraBedCharge = pending.extraBed ? 1200 * roomsCount * nights : 0;
+    const servicesCharge = selectedServices.reduce((sum, s) => sum + Number(s.price || 0), 0);
+    const roomSubtotal = Number(baseQuote.room_charge || 0) * roomsCount;
+    const discountTotal = Number(baseQuote.discount || 0) * roomsCount;
+    const taxTotal = Number(baseQuote.tax || 0) * roomsCount;
+    const grandTotal = Math.round((roomSubtotal - discountTotal + taxTotal + mealCharge + extraBedCharge + servicesCharge) * 100) / 100;
+
+    let values = {
+      guest_name: req.user.full_name || "",
+      guest_email: req.user.email || "",
+      guest_mobile: req.user.mobile || "",
+      address: profile?.address || "",
+      city: profile?.city || "",
+      state: profile?.state || "",
+      pin_code: profile?.pin_code || "",
+      country: "India",
+      additional_guests: "",
+      arrival_time: "14:00",
+      bed_type: pending.bedType || "KING",
+      id_type: profile?.id_type || "PRESENT_AT_CHECKIN",
+      id_last4: profile?.id_last4 || "",
+      agree_policies: false,
+    };
+    const errors = {};
+
+    if (req.method === "POST") {
+      values = {
+        guest_name: String(req.body.guest_name || "").trim(),
+        guest_email: String(req.body.guest_email || req.user.email || "").trim(),
+        guest_mobile: String(req.body.guest_mobile || "").trim(),
+        address: String(req.body.address || "").trim().slice(0, 200),
+        city: String(req.body.city || "").trim().slice(0, 80),
+        state: String(req.body.state || "").trim().slice(0, 80),
+        pin_code: String(req.body.pin_code || "").trim().slice(0, 12),
+        country: String(req.body.country || "India").trim().slice(0, 80),
+        additional_guests: String(req.body.additional_guests || "").trim().slice(0, 250),
+        arrival_time: String(req.body.arrival_time || "14:00").trim().slice(0, 20),
+        bed_type: ["KING", "QUEEN", "TWIN"].includes(String(req.body.bed_type || "")) ? String(req.body.bed_type) : (pending.bedType || "KING"),
+        id_type: String(req.body.id_type || "PRESENT_AT_CHECKIN").trim(),
+        id_last4: String(req.body.id_last4 || "").trim().toUpperCase().slice(0, 4),
+        agree_policies: req.body.agree_policies === "1",
+      };
+
+      if (!values.guest_name) errors.guest_name = ["Primary guest name is required."];
+      let cleanedMobile = "";
+      try {
+        cleanedMobile = cleanMobile(values.guest_mobile);
+      } catch (err) {
+        errors.guest_mobile = [err.message];
+      }
+      if (!["PRESENT_AT_CHECKIN", "PASSPORT", "DRIVING_LICENCE", "VOTER_ID", "PAN", "OTHER"].includes(values.id_type)) {
+        errors.id_type = ["Select a valid identity document option."];
+      }
+      if (values.id_type !== "PRESENT_AT_CHECKIN" && !/^[A-Z0-9]{4}$/.test(values.id_last4)) {
+        errors.id_last4 = ["Enter the last 4 characters of your selected ID document (or choose Present original ID at check-in)."];
+      }
+      if (!values.agree_policies) {
+        errors.agree_policies = ["You must agree to the booking and cancellation policies to confirm."];
+      }
+      if (availableRooms.length < roomsCount) {
+        req.flash("error", `Only ${availableRooms.length} room(s) remain available in ${roomType.name}. Please adjust your selection.`);
+        return res.redirect(`/reserve/${roomType.id}/`);
+      }
+
+      if (Object.keys(errors).length === 0) {
+        try {
+          if (profile) {
+            await query(
+              "UPDATE customers SET address = ?, city = ?, state = ?, pin_code = ?, id_type = ?, id_last4 = ? WHERE user_id = ?",
+              [
+                values.address,
+                values.city,
+                values.state,
+                values.pin_code,
+                values.id_type === "PRESENT_AT_CHECKIN" ? "" : values.id_type,
+                values.id_type === "PRESENT_AT_CHECKIN" ? "" : values.id_last4,
+                req.user.id,
+              ]
+            );
+          }
+
+          const bedLabel = values.bed_type === "TWIN" ? "Twin Beds" : values.bed_type === "QUEEN" ? "Queen Bed" : "King Bed";
+          const notes = [
+            pending.specialRequests,
+            `Bed: ${bedLabel}`,
+            `Meal plan: ${pending.mealPlan.replace("_", " ")}`,
+            pending.extraBed ? "Extra bed requested" : "",
+            `Arrival: ${values.arrival_time}`,
+            values.country ? `Country: ${values.country}` : "",
+            values.additional_guests ? `Additional guests: ${values.additional_guests}` : "",
+            values.id_type === "PRESENT_AT_CHECKIN" ? "ID: Present original at check-in" : `ID: ${values.id_type} (****${values.id_last4})`,
+          ].filter(Boolean).join(" | ").slice(0, 500);
+
+          const chosenRooms = availableRooms.slice(0, roomsCount);
+          const created = [];
+          for (const rm of chosenRooms) {
+            const obj = await bookingService.createBooking({
+              customer: req.user,
+              roomId: rm.id,
+              checkIn: pending.checkIn,
+              checkOut: pending.checkOut,
+              guests: guestsPerRoom,
+              actor: req.user,
+              offerCode: pending.offerCode || "",
+              specialRequests: notes,
+              guestName: values.guest_name,
+              guestMobile: cleanedMobile,
+            });
+            created.push(obj);
+          }
+
+          if (created.length && selectedServices.length) {
+            for (const svc of selectedServices) {
+              await query(
+                "INSERT INTO service_orders (booking_id, service_id, quantity, note, status) VALUES (?, ?, 1, 'Requested at booking', 'REQUESTED')",
+                [created[0].id, svc.id]
+              );
+            }
+          }
+
+          await audit(req, `Created reservation ${created.map((b) => b.reference).join(", ")}`);
+          delete req.session.pendingBooking;
+          await new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
+          req.flash("success", `Reservation confirmed! Reference: ${created[0].reference}. Pay at Hotel upon arrival.`);
+          return res.redirect(`/account/bookings/${created[0].id}/?confirmed=1`);
+        } catch (err) {
+          if (err instanceof bookingService.BookingError) {
+            req.flash("error", err.message);
+          } else {
+            throw err;
+          }
+        }
+      }
+    }
+
+    return res.render("customer/checkout", {
+      title: `Guest Details & Review · ${roomType.name}`,
+      roomType,
+      pending,
+      availableCount: availableRooms.length,
+      selectedServices,
+      offer,
+      values,
+      errors,
+      pricing: {
+        nights,
+        roomsCount,
+        roomSubtotal,
+        discountTotal,
+        taxRate: baseQuote.tax_rate,
+        taxTotal,
+        mealCharge,
+        extraBedCharge,
+        servicesCharge,
+        grandTotal,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function housekeeping(req, res, next) {
+  try {
+    const activeStays = await query(
+      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name
+       FROM bookings b
+       JOIN rooms r ON b.room_id = r.id
+       JOIN room_types rt ON r.room_type_id = rt.id
+       WHERE b.customer_id = ? AND b.status = 'CHECKED_IN'
+       ORDER BY b.check_in DESC`,
+      [req.user.id]
+    );
+
+    if (req.method === "POST") {
+      const bookingId = parsePositiveInt(req.body.booking_id);
+      const stay = activeStays.find((s) => Number(s.id) === bookingId);
+      const allowedTypes = ["Room Cleaning", "Fresh Towels", "Toiletries"];
+      const rawTypes = req.body.request_types ?? req.body.types ?? req.body.request_type ?? [];
+      const selectedTypes = [...new Set(
+        (Array.isArray(rawTypes) ? rawTypes : [rawTypes])
+          .map((t) => String(t || "").trim())
+          .filter((t) => allowedTypes.includes(t))
+      )];
+      const note = String(req.body.note || "").trim().slice(0, 500);
+
+      if (!stay) {
+        req.flash("error", "Please select an active checked-in stay.");
+        return res.redirect("/account/housekeeping/");
+      }
+      if (selectedTypes.length === 0) {
+        req.flash("error", "Please select at least one housekeeping request.");
+        return res.redirect("/account/housekeeping/");
+      }
+
+      const title = selectedTypes.join(", ").slice(0, 150);
+      await query(
+        "INSERT INTO tasks (kind, room_id, title, details, status, priority) VALUES ('HOUSEKEEPING', ?, ?, ?, 'OPEN', 'NORMAL')",
+        [stay.room_id, title, note]
+      );
+      await audit(req, `Requested housekeeping (${title}) for room ${stay.room_number}`);
+      req.flash("success", "Housekeeping request sent to our team.");
+      return res.redirect("/account/housekeeping/");
+    }
+
+    const requestRows = await query(
+      `SELECT t.*, r.number AS room_number, rt.name AS room_type_name
+       FROM tasks t
+       JOIN rooms r ON t.room_id = r.id
+       JOIN room_types rt ON r.room_type_id = rt.id
+       JOIN bookings b ON b.room_id = r.id
+       WHERE b.customer_id = ? AND b.status IN ('CHECKED_IN', 'CHECKED_OUT') AND t.kind = 'HOUSEKEEPING'
+       ORDER BY t.created_at DESC
+       LIMIT 36`,
+      [req.user.id]
+    );
+    const seenIds = new Set();
+    const requests = [];
+    for (const row of requestRows) {
+      if (seenIds.has(row.id)) continue;
+      seenIds.add(row.id);
+      requests.push(row);
+      if (requests.length >= 12) break;
+    }
+
+    return res.render("customer/housekeeping", {
+      title: "Housekeeping",
+      activeStays,
+      requests,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function bills(req, res, next) {
+  try {
+    const bookings = await query(
+      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name, i.number AS invoice_number
+       FROM bookings b
+       JOIN rooms r ON b.room_id = r.id
+       JOIN room_types rt ON r.room_type_id = rt.id
+       LEFT JOIN invoices i ON i.booking_id = b.id
+       WHERE b.customer_id = ?
+       ORDER BY b.created_at DESC`,
+      [req.user.id]
+    );
+
+    let outstandingSum = 0;
+    for (const b of bookings) {
+      b.bill = await billingService.statement(b);
+      // Cancellation fees and adjustments are part of the guest's real balance.
+      outstandingSum += Number(b.bill.balance || 0);
+    }
+    const totalOutstanding = Math.round(outstandingSum * 100) / 100;
+
+    const payments = await query(
+      `SELECT p.*, b.reference AS booking_reference
+       FROM payments p
+       JOIN bookings b ON p.booking_id = b.id
+       WHERE b.customer_id = ?
+       ORDER BY p.created_at DESC`,
+      [req.user.id]
+    );
+
+    return res.render("customer/bills", {
+      title: "Bills & Invoices",
+      bookings,
+      totalOutstanding,
+      payments,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   sendInvoicePdf,
   buildPaymentFields,
@@ -787,6 +1200,7 @@ module.exports = {
   profileGet,
   profilePost,
   book,
+  checkout,
   bookingList,
   bookingDetail,
   bookingModify,
@@ -795,6 +1209,8 @@ module.exports = {
   orderService,
   invoice,
   reviews,
+  housekeeping,
+  bills,
   support,
   ticket,
 };
