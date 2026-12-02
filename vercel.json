@@ -6,6 +6,7 @@
     }
   },
   "rewrites": [
+    { "source": "/", "destination": "/api/index.js" },
     { "source": "/((?!css/|js/|img/|uploads/).*)", "destination": "/api/index.js" }
   ]
 }

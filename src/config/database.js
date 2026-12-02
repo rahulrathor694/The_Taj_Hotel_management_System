@@ -1,7 +1,8 @@
 const env = require("./env");
 
 let pool = null;
-let databaseAvailable = true;
+// Vercel deployments without DATABASE_URL run in read-only demo mode.
+let databaseAvailable = !(env.isVercel && !env.databaseUrl);
 let connectionChecked = false;
 
 function convertSqlToPostgres(sql) {

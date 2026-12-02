@@ -1,6 +1,6 @@
 const env = require("./config/env");
 const { checkConnection } = require("./config/database");
-const { createApp } = require("./app");
+const { createApp } = require("./expressApp");
 
 async function start() {
   // Dev mode opens the UI even if a local database is not configured.
