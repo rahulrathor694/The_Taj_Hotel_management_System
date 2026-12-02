@@ -1,7 +1,8 @@
 const express = require("express");
 const session = require("express-session");
 const env = require("./config/env");
-const { getPool } = require("./config/database");
+const database = require("./config/database");
+const { getPool } = database;
 const { loadUser } = require("./middleware/auth");
 const { globalCsrfMiddleware } = require("./middleware/csrf");
 const { injectLocals } = require("./middleware/locals");
@@ -10,8 +11,8 @@ const routes = require("./routes");
 
 function buildSessionStore() {
   // On Vercel (or when DB is offline) use in-memory store so the site renders.
-  if (env.isVercel) {
-    console.warn("Using in-memory session store (Vercel).");
+  if (env.isVercel || !database.isDatabaseAvailable) {
+    console.warn("Using in-memory session store (Vercel or database offline).");
     return undefined;
   }
   try {
