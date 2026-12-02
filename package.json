@@ -3,7 +3,7 @@
   "version": "2.1.0",
   "private": true,
   "description": "THE TAJ - Hotel Booking & Management System (Node.js, Express, EJS, Supabase/Postgres & MySQL)",
-  "main": "src/server.js",
+  "main": "api/index.js",
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",

@@ -9,3 +9,5 @@ node_modules/
 # Local development databases
 *.sqlite3
 *.db
+
+.vercel
