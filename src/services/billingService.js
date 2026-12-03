@@ -1,4 +1,6 @@
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
+const { DEMO_BOOKINGS, DEMO_INVOICES, DEMO_PAYMENTS, DEMO_REFUNDS } = require("../config/demoData");
 const { getSiteSettings } = require("./siteService");
 const { notify } = require("./auditService");
 const rules = require("./rulesService");
@@ -11,6 +13,10 @@ class PaymentError extends Error {
 }
 
 async function loadBookingForStatement(bookingOrId, conn = null) {
+  if (!database.isDatabaseAvailable) {
+    if (bookingOrId && typeof bookingOrId === "object") return bookingOrId;
+    return DEMO_BOOKINGS.find((b) => b.id === Number(bookingOrId)) || null;
+  }
   const id = typeof bookingOrId === "object" ? bookingOrId.id : bookingOrId;
   return queryOne(
     `SELECT b.*, r.number AS room_number, rt.name AS room_type_name,
@@ -48,15 +54,17 @@ async function statement(bookingOrId, conn = null) {
     discountPaise = rules.toPaise(booking.discount);
     taxPaise = rules.toPaise(booking.tax);
 
-    const orders = await query(
-      `SELECT so.*, s.name AS service_name
-       FROM service_orders so
-       JOIN services s ON so.service_id = s.id
-       WHERE so.booking_id = ? AND so.status = 'DELIVERED'
-       ORDER BY so.created_at DESC`,
-      [booking.id],
-      conn
-    );
+    const orders = database.isDatabaseAvailable
+      ? await query(
+          `SELECT so.*, s.name AS service_name
+           FROM service_orders so
+           JOIN services s ON so.service_id = s.id
+           WHERE so.booking_id = ? AND so.status = 'DELIVERED'
+           ORDER BY so.created_at DESC`,
+          [booking.id],
+          conn
+        )
+      : [];
     for (const order of orders) {
       const amount = rules.money(Number(order.unit_price) * Number(order.quantity));
       lines.push({ label: `${order.service_name} × ${order.quantity}`, amount });
@@ -70,24 +78,38 @@ async function statement(bookingOrId, conn = null) {
   const cgst = rules.money(tax / 2);
   const sgst = rules.fromPaise(taxPaise - rules.toPaise(cgst));
 
-  const payTotals = await queryOne(
-    `SELECT
-       COALESCE(SUM(CASE WHEN status = 'SUCCESS' THEN amount ELSE 0 END), 0) AS paid,
-       COALESCE(SUM(CASE WHEN status = 'PENDING' THEN amount ELSE 0 END), 0) AS pending
-     FROM payments WHERE booking_id = ?`,
-    [booking.id],
-    conn
-  );
-  const refTotals = await queryOne(
-    "SELECT COALESCE(SUM(amount), 0) AS refunded FROM refunds WHERE booking_id = ?",
-    [booking.id],
-    conn
-  );
+  let payTotals;
+  let refTotals;
+  if (!database.isDatabaseAvailable) {
+    const mine = DEMO_PAYMENTS.filter((p) => p.booking_id === booking.id);
+    const myRefunds = DEMO_REFUNDS.filter((r) => r.booking_id === booking.id);
+    payTotals = {
+      paid: mine.filter((p) => p.status === "SUCCESS").reduce((s, p) => s + Number(p.amount), 0),
+      pending: mine.filter((p) => p.status === "PENDING").reduce((s, p) => s + Number(p.amount), 0),
+    };
+    refTotals = {
+      refunded: myRefunds.reduce((s, r) => s + Number(r.amount), 0),
+    };
+  } else {
+    payTotals = await queryOne(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status = 'SUCCESS' THEN amount ELSE 0 END), 0) AS paid,
+         COALESCE(SUM(CASE WHEN status = 'PENDING' THEN amount ELSE 0 END), 0) AS pending
+       FROM payments WHERE booking_id = ?`,
+      [booking.id],
+      conn
+    );
+    refTotals = await queryOne(
+      "SELECT COALESCE(SUM(amount), 0) AS refunded FROM refunds WHERE booking_id = ?",
+      [booking.id],
+      conn
+    );
+  }
 
-  const paidPaise = rules.toPaise(payTotals.paid);
-  const refundedPaise = rules.toPaise(refTotals.refunded);
+  const paidPaise = rules.toPaise(payTotals?.paid || 0);
+  const refundedPaise = rules.toPaise(refTotals?.refunded || 0);
   const netPaidPaise = paidPaise - refundedPaise;
-  const pendingPaise = rules.toPaise(payTotals.pending);
+  const pendingPaise = rules.toPaise(payTotals?.pending || 0);
 
   let state;
   if (booking.status === "CANCELLED" && netPaidPaise >= payablePaise) {
@@ -152,6 +174,28 @@ async function invoiceData(bookingOrId, conn = null) {
 
 async function issueInvoice(bookingOrId, existingConn = null) {
   const id = typeof bookingOrId === "object" ? bookingOrId.id : bookingOrId;
+  if (!database.isDatabaseAvailable) {
+    const booking = await loadBookingForStatement(bookingOrId);
+    if (!booking) throw new PaymentError("Booking not found.");
+    const existing = DEMO_INVOICES.find((inv) => inv.booking_id === booking.id);
+    if (existing) return existing;
+    if (!["CHECKED_OUT", "CANCELLED"].includes(booking.status)) {
+      throw new PaymentError("A final invoice is issued after check-out or cancellation.");
+    }
+    const data = await invoiceData(booking);
+    const number = `INV-${rules.todayIso().slice(0, 4)}-${String(booking.id).padStart(6, "0")}`;
+    const created = {
+      id: DEMO_INVOICES.length + 1,
+      number,
+      booking_id: booking.id,
+      customer_name: booking.customer_name,
+      data,
+      total: Number(data.payable),
+      issued_at: new Date().toISOString(),
+    };
+    DEMO_INVOICES.unshift(created);
+    return created;
+  }
   const run = async (conn) => {
     const booking = await queryOne("SELECT * FROM bookings WHERE id = ? FOR UPDATE", [id], conn);
     if (!booking) throw new PaymentError("Booking not found.");
@@ -179,6 +223,19 @@ async function issueInvoice(bookingOrId, existingConn = null) {
 
 async function verifyPayment(paymentId, actor, success, existingConn = null) {
   const bookingService = require("./bookingService");
+  if (!database.isDatabaseAvailable) {
+    const payment = DEMO_PAYMENTS.find((p) => p.id === Number(paymentId));
+    if (!payment) throw new PaymentError("Payment not found.");
+    if (payment.status !== "PENDING") throw new PaymentError("This payment has already been processed.");
+    payment.status = success ? "SUCCESS" : "FAILED";
+    payment.verified_at = new Date().toISOString();
+    payment.verified_by_id = actor?.id || null;
+    const booking = DEMO_BOOKINGS.find((b) => b.id === payment.booking_id);
+    if (booking && success && booking.status === "PENDING") {
+      booking.status = "CONFIRMED";
+    }
+    return payment;
+  }
   const run = async (conn) => {
     const payment = await queryOne("SELECT * FROM payments WHERE id = ? FOR UPDATE", [paymentId], conn);
     if (!payment) throw new PaymentError("Payment not found.");
@@ -208,6 +265,35 @@ async function verifyPayment(paymentId, actor, success, existingConn = null) {
 }
 
 async function recordPayment(bookingId, { amount, method, reference = "", verifiedBy = null }) {
+  if (!database.isDatabaseAvailable) {
+    const booking = DEMO_BOOKINGS.find((b) => b.id === Number(bookingId));
+    if (!booking) throw new PaymentError("Booking not found.");
+    const s = await statement(booking);
+    const amt = rules.money(amount);
+    const openAmount = rules.money(s.balance - s.pending);
+    if (amt <= 0 || amt > openAmount) {
+      throw new PaymentError(`Amount must be above zero and at most ${Math.max(openAmount, 0).toFixed(2)}.`);
+    }
+    const cleanRef = String(reference || "").trim();
+    if (method !== "CASH" && cleanRef.length < 6) {
+      throw new PaymentError("Enter the UPI or card transaction reference (at least 6 characters).");
+    }
+    const payment = {
+      id: DEMO_PAYMENTS.length + 1,
+      booking_id: booking.id,
+      booking_reference: booking.reference,
+      customer_name: booking.customer_name,
+      amount: amt,
+      method,
+      status: verifiedBy ? "SUCCESS" : "PENDING",
+      reference: cleanRef || `CASH-${booking.id}`,
+      verified_at: verifiedBy ? new Date().toISOString() : null,
+      created_at: new Date().toISOString(),
+    };
+    DEMO_PAYMENTS.unshift(payment);
+    if (verifiedBy && booking.status === "PENDING") booking.status = "CONFIRMED";
+    return payment;
+  }
   return withTransaction(async (conn) => {
     const booking = await queryOne("SELECT * FROM bookings WHERE id = ? FOR UPDATE", [bookingId], conn);
     if (!booking) throw new PaymentError("Booking not found.");
@@ -245,6 +331,34 @@ async function recordPayment(bookingId, { amount, method, reference = "", verifi
 
 async function recordRefund(bookingId, { amount, method, reason, actor, reference = "" }) {
   const bookingService = require("./bookingService");
+  if (!database.isDatabaseAvailable) {
+    const booking = DEMO_BOOKINGS.find((b) => b.id === Number(bookingId));
+    if (!booking) throw new PaymentError("Booking not found.");
+    const amt = rules.money(amount);
+    const s = await statement(booking);
+    if (amt <= 0 || amt > s.net_paid) {
+      throw new PaymentError(`Refund must be above zero and at most ${s.net_paid.toFixed(2)}.`);
+    }
+    const created = {
+      id: DEMO_REFUNDS.length + 1,
+      booking_id: booking.id,
+      booking_reference: booking.reference,
+      amount: amt,
+      method,
+      reference: String(reference || "").trim(),
+      reason: String(reason || "").trim(),
+      processed_by_id: actor?.id || null,
+      created_at: new Date().toISOString(),
+    };
+    DEMO_REFUNDS.unshift(created);
+    if (!Array.isArray(booking.history)) booking.history = [];
+    booking.history.push({
+      actor_name: actor?.full_name || "Staff",
+      action: `Refund of Rs. ${rules.moneyStr(amt)} recorded`,
+      created_at: created.created_at,
+    });
+    return created;
+  }
   return withTransaction(async (conn) => {
     const booking = await queryOne("SELECT * FROM bookings WHERE id = ? FOR UPDATE", [bookingId], conn);
     if (!booking) throw new PaymentError("Booking not found.");

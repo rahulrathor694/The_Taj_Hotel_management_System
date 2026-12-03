@@ -62,7 +62,7 @@ function buildSearchFormData(query = {}, roomTypes = []) {
         type: "select",
         options: [{ value: "", label: "Any category" }, ...roomTypes.map((rt) => ({ value: String(rt.id), label: rt.name }))],
       },
-      { name: "max_price", label: "Max price per night", type: "number", min: 0 },
+      { name: "max_price", label: "Max price per night", type: "number", min: 0, placeholder: "e.g. 15000" },
     ],
     values,
     errors

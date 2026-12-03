@@ -1,6 +1,8 @@
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
 const { ROLE_HOME } = require("../config/constants");
 const env = require("../config/env");
+const { DEMO_PASSWORD, DEMO_USERS } = require("../config/demoData");
 const { audit } = require("../services/auditService");
 const { getSiteSettings } = require("../services/siteService");
 const { sendMail } = require("../services/mailService");
@@ -49,13 +51,29 @@ async function loginPost(req, res, next) {
       return res.render("account/login", { title: "Sign in", fields });
     }
 
+    if (!database.isDatabaseAvailable) {
+      const reg = req.session?.registeredDemoUser;
+      const pool = reg ? [...DEMO_USERS, reg] : DEMO_USERS;
+      const demoUser = pool.find((u) => u.email.toLowerCase() === email && u.is_active);
+      const validDemo =
+        demoUser &&
+        (demoUser.password ? await verifyPassword(password, demoUser.password) : password === DEMO_PASSWORD);
+      if (validDemo) {
+        req.session.userId = demoUser.id;
+        const nextTarget = safeNextUrl(req.query.next);
+        return res.redirect(nextTarget || ROLE_HOME[demoUser.role] || "/");
+      }
+      req.flash("error", "Demo mode: sign in with a demo account (password Taj@Demo2026) or configure DATABASE_URL.");
+      return res.render("account/login", { title: "Sign in", fields });
+    }
+
     const site = await getSiteSettings();
     const cutoff = new Date(Date.now() - Number(site.lockout_minutes || 15) * 60 * 1000);
     const attemptRow = await queryOne(
       "SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ? AND created_at >= ?",
       [email, cutoff]
     );
-    if (Number(attemptRow.cnt) >= site.login_max_attempts) {
+    if (Number(attemptRow?.cnt || 0) >= site.login_max_attempts) {
       req.flash("error", `Too many failed attempts. Try again in ${site.lockout_minutes} minutes.`);
       return res.render("account/login", { title: "Sign in", fields });
     }
@@ -132,7 +150,9 @@ async function registerPost(req, res, next) {
     if (!isEmail(email)) {
       errors.email = ["Enter a valid email address."];
     } else {
-      const existing = await queryOne("SELECT id FROM users WHERE LOWER(email) = ?", [email]);
+      const existing = database.isDatabaseAvailable
+        ? await queryOne("SELECT id FROM users WHERE LOWER(email) = ?", [email])
+        : DEMO_USERS.find((u) => u.email.toLowerCase() === email);
       if (existing) errors.email = ["An account with this email already exists."];
     }
 
@@ -164,6 +184,27 @@ async function registerPost(req, res, next) {
     }
 
     const passwordHash = await hashPassword(password);
+
+    if (!database.isDatabaseAvailable) {
+      const nextId = DEMO_USERS.reduce((max, u) => Math.max(max, Number(u.id) || 0), 9000) + 1;
+      const newUser = {
+        id: nextId,
+        email,
+        password: passwordHash,
+        full_name: fullName,
+        mobile,
+        role: "CUSTOMER",
+        is_active: 1,
+        avatar_url: "",
+        animation_url: "",
+        animation_preset: "aurora-gold",
+      };
+      DEMO_USERS.push(newUser);
+      if (req.session) req.session.registeredDemoUser = newUser;
+      req.flash("success", "Account created (Demo mode). Please sign in.");
+      return res.redirect("/login/");
+    }
+
     const isActive = env.emailVerification ? 0 : 1;
 
     const user = await withTransaction(async (conn) => {

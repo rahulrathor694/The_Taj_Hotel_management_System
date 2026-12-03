@@ -1,12 +1,19 @@
-const { queryOne } = require("../config/database");
+const database = require("../config/database");
+const { queryOne } = database;
+const { DEMO_USERS } = require("../config/demoData");
 
 async function loadUser(req, res, next) {
   try {
     req.user = null;
     if (req.session && req.session.userId) {
-      const user = await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [req.session.userId]);
-      if (user) {
-        if (user.role === "STAFF") {
+      let user = null;
+      if (!database.isDatabaseAvailable) {
+        const reg = req.session.registeredDemoUser;
+        const pool = reg ? [...DEMO_USERS, reg] : DEMO_USERS;
+        user = pool.find((u) => u.id === Number(req.session.userId)) || null;
+      } else {
+        user = await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [req.session.userId]);
+        if (user && user.role === "STAFF") {
           const staff = await queryOne("SELECT * FROM staff WHERE user_id = ?", [user.id]);
           if (staff) {
             let perms = staff.permissions;
@@ -21,6 +28,8 @@ async function loadUser(req, res, next) {
             user.staffProfile = staff;
           }
         }
+      }
+      if (user) {
         req.user = user;
       } else {
         delete req.session.userId;

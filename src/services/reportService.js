@@ -1,6 +1,8 @@
 const ExcelJS = require("exceljs");
-const { query, queryOne } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne } = database;
 const { ROOM_STATUSES, displayLabel } = require("../config/constants");
+const { DEMO_BOOKINGS, DEMO_PAYMENTS, DEMO_ROOMS, DEMO_USERS } = require("../config/demoData");
 const rules = require("./rulesService");
 
 const TITLES = {
@@ -23,6 +25,14 @@ function spanBounds(start, end) {
 }
 
 async function revenueBetween(start, end) {
+  if (!database.isDatabaseAvailable) {
+    const paidPaise = DEMO_PAYMENTS.filter((p) => {
+      if (p.status !== "SUCCESS") return false;
+      const dt = String(p.verified_at || p.created_at || "").slice(0, 10);
+      return dt >= start && dt <= end;
+    }).reduce((sum, p) => sum + rules.toPaise(p.amount), 0);
+    return rules.fromPaise(paidPaise);
+  }
   const [fromDt, toDt] = spanBounds(start, end);
   const payRow = await queryOne(
     "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE status = 'SUCCESS' AND verified_at BETWEEN ? AND ?",
@@ -32,7 +42,7 @@ async function revenueBetween(start, end) {
     "SELECT COALESCE(SUM(amount), 0) AS total FROM refunds WHERE created_at BETWEEN ? AND ?",
     [fromDt, toDt]
   );
-  return rules.fromPaise(rules.toPaise(payRow.total) - rules.toPaise(refRow.total));
+  return rules.fromPaise(rules.toPaise(payRow?.total) - rules.toPaise(refRow?.total));
 }
 
 function isoWeekKey(dateStr) {
@@ -87,7 +97,7 @@ async function revenueRows(kind, start, end) {
 
 async function occupancyRows(start, end) {
   const totalRow = await queryOne("SELECT COUNT(*) AS cnt FROM rooms WHERE is_active = 1");
-  const total = Number(totalRow.cnt || 0);
+  const total = Number(totalRow?.cnt || 0);
   const stays = await query(
     "SELECT check_in, check_out FROM bookings WHERE status IN ('CHECKED_IN', 'CHECKED_OUT') AND check_in <= ? AND check_out > ?",
     [end, start]
@@ -274,7 +284,17 @@ async function dashboard() {
   const monthStart = `${today.slice(0, 7)}-01`;
   const yearStart = `${today.slice(0, 4)}-01-01`;
 
-  const roomRows = await query("SELECT status, COUNT(*) AS cnt FROM rooms WHERE is_active = 1 GROUP BY status");
+  const usingDemo = !database.isDatabaseAvailable;
+  let roomRows;
+  if (usingDemo) {
+    const map = new Map();
+    for (const r of DEMO_ROOMS) {
+      map.set(r.status, (map.get(r.status) || 0) + 1);
+    }
+    roomRows = Array.from(map.entries()).map(([status, cnt]) => ({ status, cnt }));
+  } else {
+    roomRows = await query("SELECT status, COUNT(*) AS cnt FROM rooms WHERE is_active = 1 GROUP BY status");
+  }
   const counts = Object.fromEntries(ROOM_STATUSES.map((s) => [s, 0]));
   let totalRooms = 0;
   for (const r of roomRows) {
@@ -282,24 +302,36 @@ async function dashboard() {
     totalRooms += Number(r.cnt);
   }
 
-  const custCnt = await queryOne("SELECT COUNT(*) AS cnt FROM users WHERE role = 'CUSTOMER'");
-  const staffCnt = await queryOne("SELECT COUNT(*) AS cnt FROM users WHERE role = 'STAFF'");
-  const checkinsToday = await queryOne(
-    "SELECT COUNT(*) AS cnt FROM bookings WHERE status <> 'CANCELLED' AND check_in = ?",
-    [today]
-  );
-  const checkoutsToday = await queryOne(
-    "SELECT COUNT(*) AS cnt FROM bookings WHERE status <> 'CANCELLED' AND check_out = ?",
-    [today]
-  );
-  const bookingsToday = await queryOne(
-    "SELECT COUNT(*) AS cnt FROM bookings WHERE created_at BETWEEN ? AND ?",
-    spanBounds(today, today)
-  );
-  const bookingsMonth = await queryOne(
-    "SELECT COUNT(*) AS cnt FROM bookings WHERE created_at BETWEEN ? AND ?",
-    spanBounds(monthStart, today)
-  );
+  const custCnt = usingDemo
+    ? { cnt: DEMO_USERS.filter((u) => u.role === "CUSTOMER").length }
+    : await queryOne("SELECT COUNT(*) AS cnt FROM users WHERE role = 'CUSTOMER'");
+  const staffCnt = usingDemo
+    ? { cnt: DEMO_USERS.filter((u) => u.role === "STAFF").length }
+    : await queryOne("SELECT COUNT(*) AS cnt FROM users WHERE role = 'STAFF'");
+  const checkinsToday = usingDemo
+    ? { cnt: DEMO_BOOKINGS.filter((b) => b.status !== "CANCELLED" && b.check_in === today).length }
+    : await queryOne(
+        "SELECT COUNT(*) AS cnt FROM bookings WHERE status <> 'CANCELLED' AND check_in = ?",
+        [today]
+      );
+  const checkoutsToday = usingDemo
+    ? { cnt: DEMO_BOOKINGS.filter((b) => b.status !== "CANCELLED" && b.check_out === today).length }
+    : await queryOne(
+        "SELECT COUNT(*) AS cnt FROM bookings WHERE status <> 'CANCELLED' AND check_out = ?",
+        [today]
+      );
+  const bookingsToday = usingDemo
+    ? { cnt: DEMO_BOOKINGS.filter((b) => String(b.created_at || "").slice(0, 10) === today).length }
+    : await queryOne(
+        "SELECT COUNT(*) AS cnt FROM bookings WHERE created_at BETWEEN ? AND ?",
+        spanBounds(today, today)
+      );
+  const bookingsMonth = usingDemo
+    ? { cnt: DEMO_BOOKINGS.filter((b) => String(b.created_at || "").slice(0, 10) >= monthStart).length }
+    : await queryOne(
+        "SELECT COUNT(*) AS cnt FROM bookings WHERE created_at BETWEEN ? AND ?",
+        spanBounds(monthStart, today)
+      );
 
   const stats = [
     ["Total rooms", totalRooms],
@@ -307,12 +339,12 @@ async function dashboard() {
     ["Occupied rooms", counts.OCCUPIED],
     ["Reserved rooms", counts.RESERVED],
     ["Unavailable rooms", counts.UNAVAILABLE + counts.MAINTENANCE + counts.CLEANING],
-    ["Total customers", Number(custCnt.cnt)],
-    ["Total staff", Number(staffCnt.cnt)],
-    ["Today's check-ins", Number(checkinsToday.cnt)],
-    ["Today's check-outs", Number(checkoutsToday.cnt)],
-    ["Today's bookings", Number(bookingsToday.cnt)],
-    ["Monthly bookings", Number(bookingsMonth.cnt)],
+    ["Total customers", Number(custCnt?.cnt || 0)],
+    ["Total staff", Number(staffCnt?.cnt || 0)],
+    ["Today's check-ins", Number(checkinsToday?.cnt || 0)],
+    ["Today's check-outs", Number(checkoutsToday?.cnt || 0)],
+    ["Today's bookings", Number(bookingsToday?.cnt || 0)],
+    ["Monthly bookings", Number(bookingsMonth?.cnt || 0)],
     ["Occupancy", `${totalRooms ? ((counts.OCCUPIED * 100) / totalRooms).toFixed(1) : "0.0"}%`],
   ];
 
@@ -340,8 +372,15 @@ async function dashboard() {
     const eIso = mEnd.toISOString().slice(0, 10);
     labels.push(`${monthNames[mStart.getUTCMonth()]} ${mStart.getUTCFullYear()}`);
     revenue.push(await revenueBetween(sIso, eIso));
-    const vol = await queryOne("SELECT COUNT(*) AS cnt FROM bookings WHERE created_at BETWEEN ? AND ?", spanBounds(sIso, eIso));
-    volume.push(Number(vol.cnt));
+    const vol = usingDemo
+      ? {
+          cnt: DEMO_BOOKINGS.filter((b) => {
+            const dt = String(b.created_at || "").slice(0, 10);
+            return dt >= sIso && dt <= eIso;
+          }).length,
+        }
+      : await queryOne("SELECT COUNT(*) AS cnt FROM bookings WHERE created_at BETWEEN ? AND ?", spanBounds(sIso, eIso));
+    volume.push(Number(vol?.cnt || 0));
   }
 
   const charts = {

@@ -1,16 +1,45 @@
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
 const { ID_TYPES, PAYMENT_METHODS, REVIEW_KINDS } = require("../config/constants");
+const {
+  DEMO_BOOKINGS,
+  DEMO_PAYMENTS,
+  DEMO_REFUNDS,
+  DEMO_ROOMS,
+  DEMO_ROOM_TYPES,
+  createDemoBooking,
+  getDemoRoomsWithTypes,
+  modifyDemoBooking,
+} = require("../config/demoData");
 const { audit } = require("../services/auditService");
 const billingService = require("../services/billingService");
 const bookingService = require("../services/bookingService");
 const pdfService = require("../services/pdfService");
+const rules = require("../services/rulesService");
 const { getSiteSettings } = require("../services/siteService");
 const { normalizeFields, buildSearchFormData } = require("../utils/formHelpers");
 const { cleanMobile, isValidIdLast4, isValidPinCode, isCardNumberLike, parsePositiveInt } = require("../utils/validators");
 
+function getDemoRoom(roomId) {
+  const room = DEMO_ROOMS.find((r) => r.id === Number(roomId) && r.is_active);
+  if (!room) return null;
+  const rt = DEMO_ROOM_TYPES.find((t) => t.id === room.room_type_id);
+  if (!rt) return null;
+  return {
+    ...room,
+    room_type_name: rt.name,
+    room_type_price: rt.price,
+    room_type_capacity: rt.capacity,
+    cover: rt.cover || null,
+  };
+}
+
 async function ownBooking(userId, pk) {
   const id = parsePositiveInt(pk);
   if (!id) return null;
+  if (!database.isDatabaseAvailable) {
+    return DEMO_BOOKINGS.find((b) => b.id === id && b.customer_id === userId) || null;
+  }
   return queryOne(
     `SELECT b.*, r.number AS room_number, rt.name AS room_type_name, rt.id AS room_type_id
      FROM bookings b
@@ -58,21 +87,30 @@ function buildPaymentFields(values = {}, errors = {}) {
 
 async function dashboard(req, res, next) {
   try {
-    const upcoming = await query(
-      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name
-       FROM bookings b
-       JOIN rooms r ON b.room_id = r.id
-       JOIN room_types rt ON r.room_type_id = rt.id
-       WHERE b.customer_id = ? AND b.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
-       ORDER BY b.check_in ASC`,
-      [req.user.id]
-    );
-    const counts = await queryOne(
-      `SELECT COUNT(*) AS total,
-              SUM(CASE WHEN status = 'CHECKED_OUT' THEN 1 ELSE 0 END) AS stays
-       FROM bookings WHERE customer_id = ?`,
-      [req.user.id]
-    );
+    const usingDemo = !database.isDatabaseAvailable;
+    const myDemoBookings = usingDemo ? DEMO_BOOKINGS.filter((b) => b.customer_id === req.user.id) : [];
+    const upcoming = usingDemo
+      ? myDemoBookings.filter((b) => ["PENDING", "CONFIRMED", "CHECKED_IN"].includes(b.status))
+      : await query(
+          `SELECT b.*, r.number AS room_number, rt.name AS room_type_name
+           FROM bookings b
+           JOIN rooms r ON b.room_id = r.id
+           JOIN room_types rt ON r.room_type_id = rt.id
+           WHERE b.customer_id = ? AND b.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+           ORDER BY b.check_in ASC`,
+          [req.user.id]
+        );
+    const counts = usingDemo
+      ? {
+          total: myDemoBookings.length,
+          stays: myDemoBookings.filter((b) => b.status === "CHECKED_OUT").length,
+        }
+      : await queryOne(
+          `SELECT COUNT(*) AS total,
+                  SUM(CASE WHEN status = 'CHECKED_OUT' THEN 1 ELSE 0 END) AS stays
+           FROM bookings WHERE customer_id = ?`,
+          [req.user.id]
+        );
     const ticketCnt = await queryOne(
       "SELECT COUNT(*) AS cnt FROM support_tickets WHERE customer_id = ? AND status <> 'CLOSED'",
       [req.user.id]
@@ -211,21 +249,28 @@ function bookFields(values = {}, errors = {}) {
 
 async function book(req, res, next) {
   try {
+    const usingDemo = !database.isDatabaseAvailable;
     const roomId = parsePositiveInt(req.params.roomId);
     if (!roomId) return res.status(404).render("errors/404");
-    const room = await queryOne(
-      `SELECT r.*, rt.name AS room_type_name, rt.price AS room_type_price
-       FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
-       WHERE r.id = ? AND r.is_active = 1`,
-      [roomId]
-    );
-    if (!room) return res.status(404).render("errors/404");
 
-    const cover = await queryOne(
-      "SELECT * FROM room_images WHERE room_type_id = ? ORDER BY position, id LIMIT 1",
-      [room.room_type_id]
-    );
-    room.cover = cover;
+    let room = null;
+    if (usingDemo) {
+      room = getDemoRoom(roomId);
+    } else {
+      room = await queryOne(
+        `SELECT r.*, rt.name AS room_type_name, rt.price AS room_type_price
+         FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
+         WHERE r.id = ? AND r.is_active = 1`,
+        [roomId]
+      );
+      if (room) {
+        room.cover = await queryOne(
+          "SELECT * FROM room_images WHERE room_type_id = ? ORDER BY position, id LIMIT 1",
+          [room.room_type_id]
+        );
+      }
+    }
+    if (!room) return res.status(404).render("errors/404");
 
     const searchData = buildSearchFormData(req.query, []);
     if (!req.query.check_in || !req.query.check_out || !searchData.isValid) {
@@ -260,19 +305,31 @@ async function book(req, res, next) {
 
       if (Object.keys(errors).length === 0) {
         try {
-          const obj = await bookingService.createBooking({
-            customer: req.user,
-            roomId: room.id,
-            checkIn: stay.check_in,
-            checkOut: stay.check_out,
-            guests: stay.guests,
-            actor: req.user,
-            offerCode: values.offer_code,
-            specialRequests: values.special_requests,
-            guestName: values.guest_name,
-            guestMobile: cleanedMobile,
-          });
-          await audit(req, `Created booking ${obj.reference}`);
+          const obj = usingDemo
+            ? await createDemoBooking({
+                customer: req.user,
+                roomId: room.id,
+                checkIn: stay.check_in,
+                checkOut: stay.check_out,
+                guests: stay.guests,
+                offerCode: values.offer_code,
+                specialRequests: values.special_requests,
+                guestName: values.guest_name,
+                guestMobile: cleanedMobile,
+              })
+            : await bookingService.createBooking({
+                customer: req.user,
+                roomId: room.id,
+                checkIn: stay.check_in,
+                checkOut: stay.check_out,
+                guests: stay.guests,
+                actor: req.user,
+                offerCode: values.offer_code,
+                specialRequests: values.special_requests,
+                guestName: values.guest_name,
+                guestMobile: cleanedMobile,
+              });
+          if (!usingDemo) await audit(req, `Created booking ${obj.reference}`);
           req.flash("success", "Booking received. Add your payment details to get it confirmed.");
           return res.redirect(`/account/bookings/${obj.id}/`);
         } catch (err) {
@@ -299,26 +356,33 @@ async function book(req, res, next) {
 
 async function bookingList(req, res, next) {
   try {
-    const bookings = await query(
-      `SELECT b.*, r.number AS room_number, rt.name AS room_type_name
-       FROM bookings b
-       JOIN rooms r ON b.room_id = r.id
-       JOIN room_types rt ON r.room_type_id = rt.id
-       WHERE b.customer_id = ? ORDER BY b.created_at DESC`,
-      [req.user.id]
-    );
-    const payments = await query(
-      `SELECT p.*, b.reference AS booking_reference
-       FROM payments p JOIN bookings b ON p.booking_id = b.id
-       WHERE b.customer_id = ? ORDER BY p.created_at DESC`,
-      [req.user.id]
-    );
-    const refunds = await query(
-      `SELECT rf.*, b.reference AS booking_reference
-       FROM refunds rf JOIN bookings b ON rf.booking_id = b.id
-       WHERE b.customer_id = ? ORDER BY rf.created_at DESC`,
-      [req.user.id]
-    );
+    const usingDemo = !database.isDatabaseAvailable;
+    const bookings = usingDemo
+      ? DEMO_BOOKINGS.filter((b) => b.customer_id === req.user.id)
+      : await query(
+          `SELECT b.*, r.number AS room_number, rt.name AS room_type_name
+           FROM bookings b
+           JOIN rooms r ON b.room_id = r.id
+           JOIN room_types rt ON r.room_type_id = rt.id
+           WHERE b.customer_id = ? ORDER BY b.created_at DESC`,
+          [req.user.id]
+        );
+    const payments = usingDemo
+      ? DEMO_PAYMENTS.filter((p) => bookings.some((b) => b.id === p.booking_id))
+      : await query(
+          `SELECT p.*, b.reference AS booking_reference
+           FROM payments p JOIN bookings b ON p.booking_id = b.id
+           WHERE b.customer_id = ? ORDER BY p.created_at DESC`,
+          [req.user.id]
+        );
+    const refunds = usingDemo
+      ? []
+      : await query(
+          `SELECT rf.*, b.reference AS booking_reference
+           FROM refunds rf JOIN bookings b ON rf.booking_id = b.id
+           WHERE b.customer_id = ? ORDER BY rf.created_at DESC`,
+          [req.user.id]
+        );
     res.render("customer/bookings", {
       title: "My bookings",
       bookings,
@@ -336,11 +400,14 @@ async function bookingDetail(req, res, next) {
     const b = await ownBooking(req.user.id, req.params.pk);
     if (!b) return res.status(404).render("errors/404");
 
+    const usingDemo = !database.isDatabaseAvailable;
     const bill = await billingService.statement(b);
     const siteSettings = await getSiteSettings();
-    const payments = await query("SELECT * FROM payments WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
-    const refunds = await query("SELECT * FROM refunds WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
-    const services = await query("SELECT id, name, price FROM services WHERE is_active = 1 ORDER BY name");
+    const payments = usingDemo
+      ? DEMO_PAYMENTS.filter((p) => p.booking_id === b.id)
+      : await query("SELECT * FROM payments WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
+    const refunds = usingDemo ? [] : await query("SELECT * FROM refunds WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
+    const services = usingDemo ? [] : await query("SELECT id, name, price FROM services WHERE is_active = 1 ORDER BY name");
 
     const payFields = buildPaymentFields();
     const serviceFields = normalizeFields([
@@ -375,12 +442,15 @@ async function bookingModify(req, res, next) {
   try {
     const obj = await ownBooking(req.user.id, req.params.pk);
     if (!obj) return res.status(404).render("errors/404");
+    const usingDemo = !database.isDatabaseAvailable;
 
-    const rooms = await query(
-      `SELECT r.id, r.number, rt.name AS room_type_name
-       FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
-       WHERE r.is_active = 1 ORDER BY r.number`
-    );
+    const rooms = usingDemo
+      ? getDemoRoomsWithTypes()
+      : await query(
+          `SELECT r.id, r.number, rt.name AS room_type_name
+           FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
+           WHERE r.is_active = 1 ORDER BY r.number`
+        );
     let values = {
       check_in: obj.check_in,
       check_out: obj.check_out,
@@ -405,14 +475,24 @@ async function bookingModify(req, res, next) {
 
       if (Object.keys(errors).length === 0) {
         try {
-          await bookingService.modifyBooking(obj.id, {
-            roomId,
-            checkIn: values.check_in,
-            checkOut: values.check_out,
-            guests,
-            actor: req.user,
-          });
-          await audit(req, `Modified booking ${obj.reference}`);
+          if (usingDemo) {
+            await modifyDemoBooking(obj, {
+              roomId,
+              checkIn: values.check_in,
+              checkOut: values.check_out,
+              guests,
+              actor: req.user,
+            });
+          } else {
+            await bookingService.modifyBooking(obj.id, {
+              roomId,
+              checkIn: values.check_in,
+              checkOut: values.check_out,
+              guests,
+              actor: req.user,
+            });
+            await audit(req, `Modified booking ${obj.reference}`);
+          }
           req.flash("success", "Booking updated and repriced.");
           return res.redirect(`/account/bookings/${obj.id}/`);
         } catch (err) {
@@ -459,8 +539,17 @@ async function bookingCancel(req, res, next) {
     const obj = await ownBooking(req.user.id, req.params.pk);
     if (!obj) return res.status(404).render("errors/404");
     try {
-      await bookingService.cancelBooking(obj.id, req.user);
-      await audit(req, `Cancelled booking ${obj.reference}`);
+      if (!database.isDatabaseAvailable) {
+        if (!["PENDING", "CONFIRMED"].includes(obj.status)) {
+          throw new bookingService.BookingError("This booking cannot be cancelled now.");
+        }
+        obj.status = "CANCELLED";
+        obj.cancellation_fee = 0;
+        obj.cancelled_at = new Date().toISOString();
+      } else {
+        await bookingService.cancelBooking(obj.id, req.user);
+        await audit(req, `Cancelled booking ${obj.reference}`);
+      }
       req.flash("success", "Booking cancelled.");
     } catch (err) {
       if (err instanceof bookingService.BookingError) {

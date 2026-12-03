@@ -1,10 +1,11 @@
-const { query, queryOne, isDatabaseAvailable } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne } = database;
 const bookingService = require("../services/bookingService");
 const { getSiteSettings } = require("../services/siteService");
 const rules = require("../services/rulesService");
 const { buildSearchFormData } = require("../utils/formHelpers");
 const { parsePositiveInt } = require("../utils/validators");
-const { DEMO_ROOM_TYPES, DEMO_GALLERY, DEMO_REVIEWS, DEMO_OFFERS, DEMO_FAQS } = require("../config/demoData");
+const { DEMO_ROOM_TYPES, DEMO_ROOMS, DEMO_GALLERY, DEMO_REVIEWS, DEMO_OFFERS, DEMO_FAQS } = require("../config/demoData");
 
 const SECTIONS = {
   dining: { title: "Restaurant & Dining", codes: ["DINING"] },
@@ -13,17 +14,25 @@ const SECTIONS = {
   gallery: { title: "Gallery", codes: ["GALLERY", "DINING", "BANQUET", "FACILITY", "BANNER"] },
 };
 
-const imagePath = (value) => (typeof value === "string" ? { path: value } : value || null);
+const imagePath = (value) => (typeof value === "string" ? { image: value } : value || null);
 
 async function attachRoomTypeCovers(roomTypes) {
   if (!roomTypes.length) return [];
-  if (!isDatabaseAvailable) {
-    return roomTypes.map((rt) => ({
-      ...rt,
-      images: rt.images || [imagePath(rt.image_path)].filter(Boolean),
-      cover: rt.cover || imagePath(rt.image_path) || (rt.images || [])[0] || null,
-      amenities: rt.amenities || [],
-    }));
+  if (!database.isDatabaseAvailable) {
+    return roomTypes.map((rt) => {
+      const normalizedImages = (rt.images || [imagePath(rt.image_path)].filter(Boolean)).map((img) =>
+        img?.image ? img : imagePath(img?.path || img)
+      );
+      const normalizedCover = rt.cover?.image
+        ? rt.cover
+        : imagePath(rt.cover?.path || rt.image_path) || normalizedImages[0] || null;
+      return {
+        ...rt,
+        images: normalizedImages,
+        cover: normalizedCover,
+        amenities: rt.amenities || [],
+      };
+    });
   }
 
   const ids = roomTypes.map((rt) => rt.id);
@@ -59,7 +68,7 @@ async function attachRoomTypeCovers(roomTypes) {
 async function home(req, res, next) {
   try {
     const today = rules.todayIso();
-    const usingDemo = !isDatabaseAvailable;
+    const usingDemo = !database.isDatabaseAvailable;
     const defaultBanner = {
       image: "/img/banner-titled.jpg",
       title: "THE TAJ",
@@ -118,7 +127,7 @@ async function home(req, res, next) {
 
 async function roomList(req, res, next) {
   try {
-    const rawRoomTypes = !isDatabaseAvailable
+    const rawRoomTypes = !database.isDatabaseAvailable
       ? DEMO_ROOM_TYPES
       : await query("SELECT * FROM room_types WHERE is_active = 1 ORDER BY price");
     const roomTypes = await attachRoomTypeCovers(rawRoomTypes);
@@ -132,7 +141,7 @@ async function roomDetail(req, res, next) {
   try {
     const pk = parsePositiveInt(req.params.pk);
     if (!pk) return res.status(404).render("errors/404");
-    const usingDemo = !isDatabaseAvailable;
+    const usingDemo = !database.isDatabaseAvailable;
     const rt = usingDemo
       ? DEMO_ROOM_TYPES.find((item) => item.id === pk)
       : await queryOne("SELECT * FROM room_types WHERE id = ? AND is_active = 1", [pk]);
@@ -163,35 +172,42 @@ async function roomDetail(req, res, next) {
 
 async function search(req, res, next) {
   try {
-    const allRoomTypes = !isDatabaseAvailable
+    const usingDemo = !database.isDatabaseAvailable;
+    const allRoomTypes = usingDemo
       ? DEMO_ROOM_TYPES
       : await query("SELECT * FROM room_types WHERE is_active = 1 ORDER BY price");
     const searchForm = buildSearchFormData(req.query, allRoomTypes);
     let results = null;
 
     if (searchForm.hasParams && searchForm.isValid) {
-      if (isDatabaseAvailable) {
-        const { check_in, check_out, guests, room_type, max_price } = searchForm.values;
-        const rooms = await bookingService.availableRooms(
-          check_in,
-          check_out,
-          Number(guests),
-          room_type ? Number(room_type) : null,
-          max_price !== "" ? Number(max_price) : null
-        );
-        const enrichedTypes = await attachRoomTypeCovers(allRoomTypes);
-        const typeMap = new Map(enrichedTypes.map((t) => [t.id, t]));
-
-        results = [];
-        for (const room of rooms) {
-          const quote = await bookingService.price(room.room_type_price, check_in, check_out);
-          results.push({
-            room: { ...room, room_type: typeMap.get(room.room_type_id) },
-            quote,
+      const { check_in, check_out, guests, room_type, max_price } = searchForm.values;
+      const enrichedTypes = await attachRoomTypeCovers(allRoomTypes);
+      const typeMap = new Map(enrichedTypes.map((t) => [t.id, t]));
+      const rooms = !usingDemo
+        ? await bookingService.availableRooms(
+            check_in,
+            check_out,
+            Number(guests),
+            room_type ? Number(room_type) : null,
+            max_price !== "" ? Number(max_price) : null
+          )
+        : DEMO_ROOMS.filter((room) => {
+            const rt = typeMap.get(room.room_type_id);
+            if (!rt || rt.capacity < Number(guests)) return false;
+            if (room_type && room.room_type_id !== Number(room_type)) return false;
+            if (max_price !== "" && Number(rt.price) > Number(max_price)) return false;
+            return true;
           });
-        }
-      } else {
-        results = [];
+
+      results = [];
+      for (const room of rooms) {
+        const rt = typeMap.get(room.room_type_id);
+        const rate = room.room_type_price ?? rt?.price;
+        const quote = await bookingService.price(rate, check_in, check_out);
+        results.push({
+          room: { ...room, room_type: rt },
+          quote,
+        });
       }
     }
 
@@ -205,7 +221,7 @@ function makeSectionHandler(name) {
   return async (req, res, next) => {
     try {
       const cfg = SECTIONS[name];
-      const items = !isDatabaseAvailable
+      const items = !database.isDatabaseAvailable
         ? DEMO_GALLERY.filter((item) => cfg.codes.includes(item.section))
         : await query(
             `SELECT * FROM gallery_images WHERE is_active = 1 AND section IN (${cfg.codes.map(() => "?").join(",")}) ORDER BY section, position, id`,
@@ -220,11 +236,11 @@ function makeSectionHandler(name) {
 
 async function contact(req, res, next) {
   try {
-    const site = isDatabaseAvailable
+    const site = database.isDatabaseAvailable
       ? await getSiteSettings()
-      : { latitude: 26.9124, longitude: 75.7873, address: "Jaipur, Rajasthan", phone: "+91 141 222 0000", email: "reservations@thetaj.example" };
-    const lat = Number(site.latitude) || 26.9124;
-    const lon = Number(site.longitude) || 75.7873;
+      : { latitude: 24.5854, longitude: 73.7125, address: "12 Lake View Road, Udaipur, Rajasthan", phone: "+91 90000 00000", email: "stay@thetaj.example" };
+    const lat = Number(site.latitude) || 24.5854;
+    const lon = Number(site.longitude) || 73.7125;
     const params = new URLSearchParams({
       bbox: `${lon - 0.02},${lat - 0.02},${lon + 0.02},${lat + 0.02}`,
       marker: `${lat},${lon}`,
@@ -240,7 +256,8 @@ async function contact(req, res, next) {
 
 async function reviews(req, res, next) {
   try {
-    const list = !isDatabaseAvailable
+    const usingDemo = !database.isDatabaseAvailable;
+    const list = usingDemo
       ? DEMO_REVIEWS
       : await query(
           `SELECT r.*, u.full_name AS customer_name, rt.name AS room_type_name
@@ -252,7 +269,7 @@ async function reviews(req, res, next) {
            WHERE r.is_published = 1
            ORDER BY r.created_at DESC LIMIT 50`
         );
-    const rating = !isDatabaseAvailable
+    const rating = usingDemo
       ? { avg: 4.8, n: 126 }
       : await queryOne("SELECT AVG(rating) AS avg, COUNT(*) AS n FROM reviews WHERE is_published = 1");
     res.render("public/reviews", {
@@ -267,7 +284,7 @@ async function reviews(req, res, next) {
 
 async function faq(req, res, next) {
   try {
-    const faqs = !isDatabaseAvailable ? DEMO_FAQS : await query("SELECT * FROM faqs ORDER BY position, id");
+    const faqs = !database.isDatabaseAvailable ? DEMO_FAQS : await query("SELECT * FROM faqs ORDER BY position, id");
     res.render("public/faq", { title: "Frequently asked questions", faqs });
   } catch (err) {
     next(err);

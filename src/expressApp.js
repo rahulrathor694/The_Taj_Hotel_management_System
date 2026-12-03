@@ -3,6 +3,7 @@ const session = require("express-session");
 const env = require("./config/env");
 const database = require("./config/database");
 const { getPool } = database;
+const { createCookieSessionMiddleware } = require("./config/cookieSession");
 const { loadUser } = require("./middleware/auth");
 const { globalCsrfMiddleware } = require("./middleware/csrf");
 const { injectLocals } = require("./middleware/locals");
@@ -56,21 +57,32 @@ function createApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use(express.json());
 
-  app.use(
-    session({
-      name: "taj.sid",
-      secret: env.secretKey,
-      store: buildSessionStore(),
-      resave: false,
-      saveUninitialized: false,
-      cookie: {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: env.secureCookies,
+  if (env.isVercel && !database.isDatabaseAvailable) {
+    app.use(
+      createCookieSessionMiddleware({
+        name: "taj.sid",
+        secret: env.secretKey,
         maxAge: 4 * 60 * 60 * 1000,
-      },
-    })
-  );
+        secure: env.secureCookies,
+      })
+    );
+  } else {
+    app.use(
+      session({
+        name: "taj.sid",
+        secret: env.secretKey,
+        store: buildSessionStore(),
+        resave: false,
+        saveUninitialized: false,
+        cookie: {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: env.secureCookies,
+          maxAge: 4 * 60 * 60 * 1000,
+        },
+      })
+    );
+  }
 
   app.use(loadUser);
   app.use(globalCsrfMiddleware);

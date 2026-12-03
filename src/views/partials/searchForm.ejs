@@ -1,6 +1,6 @@
-<form method="get" action="/search/" class="search-bar row g-2">
+<form method="get" action="/search/" class="search-bar">
 <% for (const field of form.fields) { %>
-  <div class="col-6 col-lg">
+  <div class="search-field search-field-<%= field.name %>">
     <label class="form-label small" for="<%= field.id %>"><%= field.label %></label>
     <% if (field.type === 'select') { %>
       <select class="form-select" id="<%= field.id %>" name="<%= field.name %>">
@@ -9,10 +9,10 @@
         <% } %>
       </select>
     <% } else { %>
-      <input class="form-control" type="<%= field.type %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %>>
+      <input class="form-control" type="<%= field.type %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.placeholder ? `placeholder=${JSON.stringify(field.placeholder)}` : '' %> <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %>>
     <% } %>
     <% if (field.errors && field.errors.length) { %><div class="text-danger small"><%= field.errors[0] %></div><% } %>
   </div>
 <% } %>
-<div class="col-12 col-lg-auto align-self-end"><button class="btn btn-gold w-100">Check availability</button></div>
+<div class="search-submit"><button class="btn btn-gold w-100">Check availability</button></div>
 </form>

@@ -1,4 +1,5 @@
-const { query, queryOne, isDatabaseAvailable } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne } = database;
 
 const DEMO_SITE = {
   id: 1,
@@ -28,7 +29,7 @@ const DEMO_SITE = {
 };
 
 async function getSiteSettings(conn = null) {
-  if (!isDatabaseAvailable) return DEMO_SITE;
+  if (!database.isDatabaseAvailable) return DEMO_SITE;
   let row = await queryOne("SELECT * FROM site_settings WHERE id = 1", [], conn);
   if (!row) {
     await query(

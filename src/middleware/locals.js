@@ -1,4 +1,5 @@
-const { queryOne, isDatabaseAvailable } = require("../config/database");
+const database = require("../config/database");
+const { queryOne } = database;
 const { STAFF_PERMISSIONS, badgeClass, displayLabel } = require("../config/constants");
 const { getSiteSettings } = require("../services/siteService");
 const { hasPerm } = require("./auth");
@@ -61,7 +62,7 @@ async function injectLocals(req, res, next) {
     }
 
     let unread = 0;
-    if (user && isDatabaseAvailable) {
+    if (user && database.isDatabaseAvailable) {
       const row = await queryOne("SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0", [user.id]);
       unread = Number(row?.cnt || 0);
     }
@@ -74,6 +75,7 @@ async function injectLocals(req, res, next) {
 
     res.locals.site = site;
     res.locals.user = user;
+    res.locals.profilePreset = (req.session && req.session.profilePreset) || "aurora-gold";
     res.locals.can = can;
     res.locals.unread = unread;
     res.locals.publicPage = !isPanel;
