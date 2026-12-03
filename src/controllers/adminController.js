@@ -12,6 +12,7 @@ const {
   DEMO_INVOICES,
   DEMO_PAYMENTS,
   DEMO_REFUNDS,
+  DEMO_TASKS,
   DEMO_USERS,
   applyDemoBookingAction,
   createDemoBooking,
@@ -57,7 +58,7 @@ async function dashboard(req, res, next) {
       recent = DEMO_BOOKINGS.slice(0, 8);
       recentTransactions = DEMO_PAYMENTS.slice(0, 6);
       activeCount = DEMO_BOOKINGS.filter((b) => ["PENDING", "CONFIRMED", "CHECKED_IN"].includes(b.status)).length;
-      queueCount = 0;
+      queueCount = DEMO_TASKS.filter((t) => t.status !== "DONE").length;
       const arrivalsToday = DEMO_BOOKINGS.filter((b) => b.check_in === today && b.status !== "CANCELLED");
       arrivalTotal = arrivalsToday.length;
       arrivalCheckedIn = arrivalsToday.filter((b) => b.status === "CHECKED_IN").length;

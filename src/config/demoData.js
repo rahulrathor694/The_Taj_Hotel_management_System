@@ -383,7 +383,34 @@ const DEMO_EXPENSE_CATEGORIES = [
 ];
 const DEMO_EXPENSES = [];
 const DEMO_STOCK = [];
-const DEMO_TASKS = [];
+const DEMO_TASKS = [
+  {
+    id: 1,
+    kind: "HOUSEKEEPING",
+    title: "Turndown & linen refresh",
+    details: "Prepare fresh towels and evening turndown service.",
+    room_id: 302,
+    room_number: "302",
+    assigned_to_id: 9003,
+    assigned_name: "Meena Kumari",
+    priority: "NORMAL",
+    status: "OPEN",
+    created_at: "2026-12-03T08:30:00.000Z",
+  },
+  {
+    id: 2,
+    kind: "MAINTENANCE",
+    title: "Check balcony latch & AC thermostat",
+    details: "Routine pre-arrival inspection.",
+    room_id: 201,
+    room_number: "201",
+    assigned_to_id: 9004,
+    assigned_name: "Imran Khan",
+    priority: "HIGH",
+    status: "IN_PROGRESS",
+    created_at: "2026-12-03T09:00:00.000Z",
+  },
+];
 
 function buildDemoRoomImages() {
   const rows = [];
@@ -577,6 +604,7 @@ module.exports = {
   DEMO_SUPPLIERS,
   DEMO_INVENTORY,
   DEMO_EXPENSE_CATEGORIES,
+  DEMO_TASKS,
   DEMO_GALLERY,
   DEMO_REVIEWS,
   DEMO_OFFERS,

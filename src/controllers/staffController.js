@@ -12,6 +12,7 @@ const {
   DEMO_BOOKINGS,
   DEMO_PAYMENTS,
   DEMO_ROOMS,
+  DEMO_TASKS,
   applyDemoBookingAction,
   getDemoRoomsWithTypes,
 } = require("../config/demoData");
@@ -31,7 +32,7 @@ async function dashboard(req, res, next) {
     if (!usingDemo) await bookingService.refreshReservations();
 
     const tasks = usingDemo
-      ? []
+      ? DEMO_TASKS.filter((t) => t.status !== "DONE" && (t.assigned_to_id === req.user.id || (hasPerm(req.user, "housekeeping") && t.kind === "HOUSEKEEPING") || (hasPerm(req.user, "maintenance") && t.kind === "MAINTENANCE")))
       : await query(
           `SELECT t.*, r.number AS room_number
            FROM tasks t LEFT JOIN rooms r ON t.room_id = r.id
@@ -62,7 +63,7 @@ async function dashboard(req, res, next) {
       ? { cnt: DEMO_BOOKINGS.filter((b) => ["PENDING", "CONFIRMED", "CHECKED_IN"].includes(b.status)).length }
       : await queryOne("SELECT COUNT(*) AS cnt FROM bookings WHERE status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')");
     const queueRow = usingDemo
-      ? { cnt: 0 }
+      ? { cnt: DEMO_TASKS.filter((t) => t.status !== "DONE").length }
       : await queryOne("SELECT COUNT(*) AS cnt FROM tasks WHERE status <> 'DONE'");
     const arrivalTodayAll = usingDemo
       ? (() => {
@@ -396,6 +397,43 @@ async function rooms(req, res, next) {
 
 async function tasks(req, res, next) {
   try {
+    const usingDemo = !database.isDatabaseAvailable;
+    const staffTaskFilter = (t) => {
+      if (req.user.role !== "STAFF") return true;
+      const kinds = ["GENERAL"];
+      if (hasPerm(req.user, "housekeeping")) kinds.push("HOUSEKEEPING");
+      if (hasPerm(req.user, "maintenance")) kinds.push("MAINTENANCE");
+      return t.assigned_to_id === req.user.id || kinds.includes(t.kind);
+    };
+
+    if (usingDemo) {
+      if (req.method === "POST") {
+        const taskId = parsePositiveInt(req.body.task);
+        if (!taskId) return res.status(404).render("errors/404");
+        const task = DEMO_TASKS.find((t) => t.id === taskId && staffTaskFilter(t));
+        if (!task) return res.status(404).render("errors/404");
+        const status = String(req.body.status || "");
+        if (TASK_STATUSES.includes(status)) {
+          task.status = status;
+          if (!task.assigned_to_id) {
+            task.assigned_to_id = req.user.id;
+            task.assigned_name = req.user.full_name;
+          }
+          if (status === "DONE" && task.kind === "HOUSEKEEPING" && task.room_id) {
+            const rm = DEMO_ROOMS.find((r) => r.id === task.room_id && r.status === "CLEANING");
+            if (rm) rm.status = "AVAILABLE";
+          }
+        }
+        return res.redirect("/staff/tasks/");
+      }
+      const list = DEMO_TASKS.filter(staffTaskFilter);
+      return res.render("staff/tasks", {
+        title: "Tasks, housekeeping and maintenance",
+        tasks: list,
+        statuses: TASK_STATUSES,
+      });
+    }
+
     let whereSql = "1=1";
     const params = [];
     if (req.user.role === "STAFF") {
@@ -458,7 +496,10 @@ async function tasks(req, res, next) {
 
 async function taskNew(req, res, next) {
   try {
-    const roomsList = await query("SELECT id, number FROM rooms ORDER BY number");
+    const usingDemo = !database.isDatabaseAvailable;
+    const roomsList = usingDemo
+      ? getDemoRoomsWithTypes()
+      : await query("SELECT id, number FROM rooms ORDER BY number");
     let values = { kind: "GENERAL", title: "", details: "", room: "", priority: "NORMAL" };
     const errors = {};
 
@@ -480,11 +521,29 @@ async function taskNew(req, res, next) {
       }
 
       if (Object.keys(errors).length === 0) {
-        const resInsert = await query(
-          "INSERT INTO tasks (kind, title, details, room_id, priority, status) VALUES (?, ?, ?, ?, ?, 'OPEN')",
-          [values.kind, values.title, values.details, roomId, values.priority]
-        );
-        await audit(req, `Raised task ${resInsert.insertId}: ${values.title}`);
+        if (usingDemo) {
+          const id = DEMO_TASKS.reduce((max, t) => Math.max(max, Number(t.id) || 0), 0) + 1;
+          const roomObj = roomId ? roomsList.find((r) => r.id === roomId) : null;
+          DEMO_TASKS.unshift({
+            id,
+            kind: values.kind,
+            title: values.title,
+            details: values.details,
+            room_id: roomId,
+            room_number: roomObj ? roomObj.number : null,
+            assigned_to_id: req.user.id,
+            assigned_name: req.user.full_name,
+            priority: values.priority,
+            status: "OPEN",
+            created_at: new Date().toISOString(),
+          });
+        } else {
+          const resInsert = await query(
+            "INSERT INTO tasks (kind, title, details, room_id, priority, status) VALUES (?, ?, ?, ?, ?, 'OPEN')",
+            [values.kind, values.title, values.details, roomId, values.priority]
+          );
+          await audit(req, `Raised task ${resInsert.insertId}: ${values.title}`);
+        }
         req.flash("success", "Request logged.");
         return res.redirect("/staff/tasks/");
       }
@@ -497,10 +556,7 @@ async function taskNew(req, res, next) {
           label: "Kind",
           type: "select",
           required: true,
-          options: TASK_KINDS.map((k) => ({ value: k, label: rules.formatDisplayDate ? k : k })).map((x) => ({
-            value: x.value,
-            label: x.value.charAt(0) + x.value.slice(1).toLowerCase(),
-          })),
+          options: TASK_KINDS.map((k) => ({ value: k, label: k.charAt(0) + k.slice(1).toLowerCase() })),
         },
         { name: "title", label: "Title", type: "text", required: true, maxLength: 150 },
         { name: "details", label: "Details", type: "textarea", rows: 3 },
@@ -508,7 +564,13 @@ async function taskNew(req, res, next) {
           name: "room",
           label: "Room",
           type: "select",
-          options: [{ value: "", label: "---------" }, ...roomsList.map((r) => ({ value: String(r.id), label: `Room ${r.number}` }))],
+          options: [
+            { value: "", label: "---------" },
+            ...roomsList.map((r) => ({
+              value: String(r.id),
+              label: r.room_type_name ? `Room ${r.number} · ${r.room_type_name}` : `Room ${r.number}`,
+            })),
+          ],
         },
         {
           name: "priority",
