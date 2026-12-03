@@ -97,9 +97,9 @@ const DEMO_GALLERY = [
 ];
 
 const DEMO_REVIEWS = [
-  { id: 1, kind: "HOTEL", room_type_name: "Royal Suite", rating: 5, comment: "Warm hospitality and a beautifully maintained property.", customer_name: "Aarav S.", created_at: "2026-10-12" },
-  { id: 2, kind: "ROOM", room_type_name: "Deluxe Room", rating: 5, comment: "The room was spacious and the breakfast was excellent.", customer_name: "Meera P.", created_at: "2026-09-28" },
-  { id: 3, kind: "HOTEL", room_type_name: "Standard Room", rating: 4, comment: "Quiet, comfortable and close to the city centre.", customer_name: "Rohan G.", created_at: "2026-08-15" },
+  { id: 1, booking_id: 1000, customer_id: 9006, kind: "HOTEL", room_type_name: "Royal Suite", room_number: "501", rating: 5, comment: "Warm hospitality and a beautifully maintained property.", response: "", is_published: 1, customer_name: "Aarav S.", created_at: "2026-10-12" },
+  { id: 2, booking_id: 1000, customer_id: 9006, kind: "ROOM", room_type_name: "Deluxe Room", room_number: "201", rating: 5, comment: "The room was spacious and the breakfast was excellent.", response: "", is_published: 1, customer_name: "Meera P.", created_at: "2026-09-28" },
+  { id: 3, booking_id: 1000, customer_id: 9006, kind: "HOTEL", room_type_name: "Standard Room", room_number: "101", rating: 4, comment: "Quiet, comfortable and close to the city centre.", response: "", is_published: 1, customer_name: "Rohan G.", created_at: "2026-08-15" },
 ];
 
 const DEMO_OFFERS = [
@@ -287,6 +287,7 @@ function applyDemoBookingAction(booking, action, actor, opts = {}) {
     if (room && room.status === "RESERVED") room.status = "AVAILABLE";
     booking.history.push({ actor_name: actor?.full_name || "Staff", action: "Cancelled booking", created_at: now });
   }
+  return booking;
 }
 
 async function createDemoBooking({ customer, roomId, checkIn, checkOut, guests, offerCode = "", specialRequests = "", guestName = "", guestMobile = "" }) {
@@ -590,6 +591,29 @@ async function modifyDemoBooking(booking, { roomId, checkIn, checkOut, guests, a
   return booking;
 }
 
+const DEMO_TICKETS = [
+  {
+    id: 1,
+    customer_id: 9006,
+    customer_name: "Priya Nair",
+    subject: "Airport pickup timing",
+    status: "OPEN",
+    created_at: "2026-12-03T08:00:00.000Z",
+    messages: [
+      { id: 1, sender_id: 9006, sender_name: "Priya Nair", body: "Could you confirm airport pickup at 1:30 PM?", created_at: "2026-12-03T08:00:00.000Z" },
+    ],
+  },
+];
+const DEMO_COMPLAINTS = [];
+const DEMO_SERVICE_ORDERS = [];
+const DEMO_NOTIFICATIONS = [
+  { id: 1, user_id: 9006, message: "Welcome to THE TAJ! Your reservation TAJ-1000 is confirmed.", is_read: 0, created_at: "2026-12-02T15:00:00.000Z" },
+  { id: 2, user_id: 9001, message: "Payment received for reservation TAJ-1000.", is_read: 0, created_at: "2026-12-02T15:00:00.000Z" },
+];
+const DEMO_ACTIVITY_LOGS = [
+  { id: 1, user_id: 9001, user_email: "admin@thetaj.example", user_role: "ADMIN", action: "Confirmed booking TAJ-1000", ip: "127.0.0.1", created_at: "2026-12-02T15:00:00.000Z" },
+];
+
 module.exports = {
   DEMO_PASSWORD,
   DEMO_USERS,
@@ -597,6 +621,11 @@ module.exports = {
   DEMO_PAYMENTS,
   DEMO_REFUNDS,
   DEMO_INVOICES,
+  DEMO_TICKETS,
+  DEMO_COMPLAINTS,
+  DEMO_SERVICE_ORDERS,
+  DEMO_NOTIFICATIONS,
+  DEMO_ACTIVITY_LOGS,
   DEMO_ROOM_TYPES,
   DEMO_ROOMS,
   DEMO_AMENITIES,
@@ -604,6 +633,8 @@ module.exports = {
   DEMO_SUPPLIERS,
   DEMO_INVENTORY,
   DEMO_EXPENSE_CATEGORIES,
+  DEMO_EXPENSES,
+  DEMO_STOCK,
   DEMO_TASKS,
   DEMO_GALLERY,
   DEMO_REVIEWS,

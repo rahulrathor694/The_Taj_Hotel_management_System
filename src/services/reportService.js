@@ -2,7 +2,17 @@ const ExcelJS = require("exceljs");
 const database = require("../config/database");
 const { query, queryOne } = database;
 const { ROOM_STATUSES, displayLabel } = require("../config/constants");
-const { DEMO_BOOKINGS, DEMO_PAYMENTS, DEMO_ROOMS, DEMO_USERS } = require("../config/demoData");
+const {
+  DEMO_BOOKINGS,
+  DEMO_EXPENSES,
+  DEMO_EXPENSE_CATEGORIES,
+  DEMO_PAYMENTS,
+  DEMO_REFUNDS,
+  DEMO_ROOMS,
+  DEMO_STOCK,
+  DEMO_TASKS,
+  DEMO_USERS,
+} = require("../config/demoData");
 const rules = require("./rulesService");
 
 const TITLES = {
@@ -31,7 +41,11 @@ async function revenueBetween(start, end) {
       const dt = String(p.verified_at || p.created_at || "").slice(0, 10);
       return dt >= start && dt <= end;
     }).reduce((sum, p) => sum + rules.toPaise(p.amount), 0);
-    return rules.fromPaise(paidPaise);
+    const refPaise = DEMO_REFUNDS.filter((r) => {
+      const dt = String(r.created_at || "").slice(0, 10);
+      return dt >= start && dt <= end;
+    }).reduce((sum, r) => sum + rules.toPaise(r.amount), 0);
+    return rules.fromPaise(paidPaise - refPaise);
   }
   const [fromDt, toDt] = spanBounds(start, end);
   const payRow = await queryOne(
@@ -63,15 +77,26 @@ function periodKey(dateStr, kind) {
 }
 
 async function revenueRows(kind, start, end) {
-  const [fromDt, toDt] = spanBounds(start, end);
-  const payments = await query(
-    "SELECT verified_at, amount FROM payments WHERE status = 'SUCCESS' AND verified_at BETWEEN ? AND ?",
-    [fromDt, toDt]
-  );
-  const refunds = await query(
-    "SELECT created_at, amount FROM refunds WHERE created_at BETWEEN ? AND ?",
-    [fromDt, toDt]
-  );
+  let payments;
+  let refunds;
+  if (!database.isDatabaseAvailable) {
+    payments = DEMO_PAYMENTS.filter((p) => {
+      if (p.status !== "SUCCESS") return false;
+      const dt = String(p.verified_at || p.created_at || "").slice(0, 10);
+      return dt >= start && dt <= end;
+    }).map((p) => ({ verified_at: p.verified_at || p.created_at, amount: p.amount }));
+    refunds = DEMO_REFUNDS.filter((r) => {
+      const dt = String(r.created_at || "").slice(0, 10);
+      return dt >= start && dt <= end;
+    });
+  } else {
+    const [fromDt, toDt] = spanBounds(start, end);
+    payments = await query(
+      "SELECT verified_at, amount FROM payments WHERE status = 'SUCCESS' AND verified_at BETWEEN ? AND ?",
+      [fromDt, toDt]
+    );
+    refunds = await query("SELECT created_at, amount FROM refunds WHERE created_at BETWEEN ? AND ?", [fromDt, toDt]);
+  }
 
   const buckets = new Map();
   const ensure = (k) => {
@@ -96,12 +121,21 @@ async function revenueRows(kind, start, end) {
 }
 
 async function occupancyRows(start, end) {
-  const totalRow = await queryOne("SELECT COUNT(*) AS cnt FROM rooms WHERE is_active = 1");
-  const total = Number(totalRow?.cnt || 0);
-  const stays = await query(
-    "SELECT check_in, check_out FROM bookings WHERE status IN ('CHECKED_IN', 'CHECKED_OUT') AND check_in <= ? AND check_out > ?",
-    [end, start]
-  );
+  let total;
+  let stays;
+  if (!database.isDatabaseAvailable) {
+    total = DEMO_ROOMS.filter((r) => r.is_active !== 0).length;
+    stays = DEMO_BOOKINGS.filter(
+      (b) => ["CHECKED_IN", "CHECKED_OUT"].includes(b.status) && b.check_in <= end && b.check_out > start
+    );
+  } else {
+    const totalRow = await queryOne("SELECT COUNT(*) AS cnt FROM rooms WHERE is_active = 1");
+    total = Number(totalRow?.cnt || 0);
+    stays = await query(
+      "SELECT check_in, check_out FROM bookings WHERE status IN ('CHECKED_IN', 'CHECKED_OUT') AND check_in <= ? AND check_out > ?",
+      [end, start]
+    );
+  }
 
   const rows = [];
   let cursor = start;
@@ -139,15 +173,25 @@ async function build(kind, start, end) {
     };
   }
   if (kind === "bookings" || kind === "cancellations") {
-    const sql =
-      kind === "cancellations"
-        ? `SELECT b.*, u.full_name, r.number AS room_number
-           FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
-           WHERE b.status = 'CANCELLED' AND b.cancelled_at BETWEEN ? AND ? ORDER BY b.created_at DESC`
-        : `SELECT b.*, u.full_name, r.number AS room_number
-           FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
-           WHERE b.created_at BETWEEN ? AND ? ORDER BY b.created_at DESC`;
-    const list = await query(sql, [fromDt, toDt]);
+    const list = !database.isDatabaseAvailable
+      ? DEMO_BOOKINGS.filter((b) => {
+          if (kind === "cancellations") {
+            const dt = String(b.cancelled_at || b.created_at || "").slice(0, 10);
+            return b.status === "CANCELLED" && dt >= start && dt <= end;
+          }
+          const dt = String(b.created_at || "").slice(0, 10);
+          return dt >= start && dt <= end;
+        }).map((b) => ({ ...b, full_name: b.customer_name || b.guest_name }))
+      : await query(
+          kind === "cancellations"
+            ? `SELECT b.*, u.full_name, r.number AS room_number
+               FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
+               WHERE b.status = 'CANCELLED' AND b.cancelled_at BETWEEN ? AND ? ORDER BY b.created_at DESC`
+            : `SELECT b.*, u.full_name, r.number AS room_number
+               FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
+               WHERE b.created_at BETWEEN ? AND ? ORDER BY b.created_at DESC`,
+          [fromDt, toDt]
+        );
     return {
       title,
       columns: ["Reference", "Guest", "Room", "Check-in", "Check-out", "Status", "Total", "Cancel fee"],
@@ -159,18 +203,24 @@ async function build(kind, start, end) {
         rules.formatDisplayDate(b.check_out),
         displayLabel(b.status),
         rules.moneyStr(b.total),
-        rules.moneyStr(b.cancellation_fee),
+        rules.moneyStr(b.cancellation_fee || 0),
       ]),
     };
   }
   if (kind === "customers") {
-    const list = await query(
-      `SELECT u.*, COUNT(b.id) AS booking_count
-       FROM users u LEFT JOIN bookings b ON b.customer_id = u.id
-       WHERE u.role = 'CUSTOMER' AND u.date_joined BETWEEN ? AND ?
-       GROUP BY u.id ORDER BY u.full_name`,
-      [fromDt, toDt]
-    );
+    const list = !database.isDatabaseAvailable
+      ? DEMO_USERS.filter((u) => u.role === "CUSTOMER").map((u) => ({
+          ...u,
+          date_joined: u.date_joined || "2026-12-01",
+          booking_count: DEMO_BOOKINGS.filter((b) => b.customer_id === u.id).length,
+        }))
+      : await query(
+          `SELECT u.*, COUNT(b.id) AS booking_count
+           FROM users u LEFT JOIN bookings b ON b.customer_id = u.id
+           WHERE u.role = 'CUSTOMER' AND u.date_joined BETWEEN ? AND ?
+           GROUP BY u.id ORDER BY u.full_name`,
+          [fromDt, toDt]
+        );
     return {
       title,
       columns: ["Name", "Email", "Mobile", "Joined", "Bookings", "Active"],
@@ -185,15 +235,23 @@ async function build(kind, start, end) {
     };
   }
   if (kind === "staff") {
-    const list = await query(
-      `SELECT s.*, u.full_name, u.is_active,
-              COUNT(CASE WHEN t.status = 'DONE' THEN 1 END) AS tasks_done
-       FROM staff s
-       JOIN users u ON s.user_id = u.id
-       LEFT JOIN tasks t ON t.assigned_to_id = u.id
-       GROUP BY s.id, u.id
-       ORDER BY u.full_name`
-    );
+    const list = !database.isDatabaseAvailable
+      ? DEMO_USERS.filter((u) => u.role === "STAFF").map((u) => ({
+          full_name: u.full_name,
+          department: u.staffProfile?.department || "RECEPTION",
+          designation: u.staffProfile?.designation || "Staff",
+          is_active: u.is_active,
+          tasks_done: DEMO_TASKS.filter((t) => Number(t.assigned_to_id) === Number(u.id) && t.status === "DONE").length,
+        }))
+      : await query(
+          `SELECT s.*, u.full_name, u.is_active,
+                  COUNT(CASE WHEN t.status = 'DONE' THEN 1 END) AS tasks_done
+           FROM staff s
+           JOIN users u ON s.user_id = u.id
+           LEFT JOIN tasks t ON t.assigned_to_id = u.id
+           GROUP BY s.id, u.id
+           ORDER BY u.full_name`
+        );
     return {
       title,
       columns: ["Name", "Department", "Designation", "Tasks done", "Active"],
@@ -207,17 +265,25 @@ async function build(kind, start, end) {
     };
   }
   if (kind === "payments") {
-    const list = await query(
-      `SELECT p.*, b.reference AS booking_ref
-       FROM payments p JOIN bookings b ON p.booking_id = b.id
-       WHERE p.created_at BETWEEN ? AND ? ORDER BY p.created_at DESC`,
-      [fromDt, toDt]
-    );
+    const list = !database.isDatabaseAvailable
+      ? DEMO_PAYMENTS.filter((p) => {
+          const dt = String(p.created_at || p.verified_at || "").slice(0, 10);
+          return dt >= start && dt <= end;
+        }).map((p) => {
+          const b = DEMO_BOOKINGS.find((x) => x.id === p.booking_id);
+          return { ...p, booking_ref: p.booking_ref || b?.reference || `#${p.booking_id}` };
+        })
+      : await query(
+          `SELECT p.*, b.reference AS booking_ref
+           FROM payments p JOIN bookings b ON p.booking_id = b.id
+           WHERE p.created_at BETWEEN ? AND ? ORDER BY p.created_at DESC`,
+          [fromDt, toDt]
+        );
     return {
       title,
       columns: ["Date", "Booking", "Method", "Reference", "Amount", "Status"],
       rows: list.map((p) => [
-        rules.formatDisplayDateTime(p.created_at),
+        rules.formatDisplayDateTime(p.created_at || p.verified_at),
         p.booking_ref,
         displayLabel(p.method),
         p.reference,
@@ -227,12 +293,21 @@ async function build(kind, start, end) {
     };
   }
   if (kind === "expenses") {
-    const list = await query(
-      `SELECT e.*, ec.name AS category_name
-       FROM expenses e JOIN expense_categories ec ON e.category_id = ec.id
-       WHERE e.date BETWEEN ? AND ? ORDER BY e.date DESC, e.id DESC`,
-      [start, end]
-    );
+    const list = !database.isDatabaseAvailable
+      ? DEMO_EXPENSES.filter((e) => {
+          const dt = String(e.date || "").slice(0, 10);
+          return dt >= start && dt <= end;
+        }).map((e) => ({
+          ...e,
+          category_name:
+            e.category_name || DEMO_EXPENSE_CATEGORIES.find((c) => c.id === Number(e.category_id))?.name || "General",
+        }))
+      : await query(
+          `SELECT e.*, ec.name AS category_name
+           FROM expenses e JOIN expense_categories ec ON e.category_id = ec.id
+           WHERE e.date BETWEEN ? AND ? ORDER BY e.date DESC, e.id DESC`,
+          [start, end]
+        );
     return {
       title,
       columns: ["Date", "Category", "Description", "Amount"],
@@ -242,16 +317,31 @@ async function build(kind, start, end) {
 
   // profit
   const revenue = await revenueBetween(start, end);
-  const expRow = await queryOne("SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE date BETWEEN ? AND ?", [
-    start,
-    end,
-  ]);
-  const purRow = await queryOne(
-    "SELECT COALESCE(SUM(quantity * unit_cost), 0) AS total FROM stock_movements WHERE kind = 'PURCHASE' AND date BETWEEN ? AND ?",
-    [start, end]
-  );
-  const expenses = rules.money(expRow.total);
-  const purchases = rules.money(purRow.total);
+  let expTotal = 0;
+  let purTotal = 0;
+  if (!database.isDatabaseAvailable) {
+    expTotal = DEMO_EXPENSES.filter((e) => {
+      const dt = String(e.date || "").slice(0, 10);
+      return dt >= start && dt <= end;
+    }).reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    purTotal = DEMO_STOCK.filter((s) => {
+      const dt = String(s.date || "").slice(0, 10);
+      return s.kind === "PURCHASE" && dt >= start && dt <= end;
+    }).reduce((sum, s) => sum + Number(s.quantity || 0) * Number(s.unit_cost || 0), 0);
+  } else {
+    const expRow = await queryOne("SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE date BETWEEN ? AND ?", [
+      start,
+      end,
+    ]);
+    const purRow = await queryOne(
+      "SELECT COALESCE(SUM(quantity * unit_cost), 0) AS total FROM stock_movements WHERE kind = 'PURCHASE' AND date BETWEEN ? AND ?",
+      [start, end]
+    );
+    expTotal = expRow?.total || 0;
+    purTotal = purRow?.total || 0;
+  }
+  const expenses = rules.money(expTotal);
+  const purchases = rules.money(purTotal);
   const surplus = rules.fromPaise(rules.toPaise(revenue) - rules.toPaise(expenses) - rules.toPaise(purchases));
   return {
     title,

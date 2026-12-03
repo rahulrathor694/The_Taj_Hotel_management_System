@@ -2,7 +2,7 @@ const database = require("../config/database");
 const { query, queryOne, withTransaction } = database;
 const { ROLE_HOME } = require("../config/constants");
 const env = require("../config/env");
-const { DEMO_PASSWORD, DEMO_USERS } = require("../config/demoData");
+const { DEMO_NOTIFICATIONS, DEMO_PASSWORD, DEMO_USERS } = require("../config/demoData");
 const { audit } = require("../services/auditService");
 const { getSiteSettings } = require("../services/siteService");
 const { sendMail } = require("../services/mailService");
@@ -324,10 +324,21 @@ async function changePasswordPost(req, res, next) {
 
 async function notifications(req, res, next) {
   try {
-    const items = await query("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50", [
-      req.user.id,
-    ]);
-    await query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0", [req.user.id]);
+    let items;
+    if (!database.isDatabaseAvailable) {
+      items = DEMO_NOTIFICATIONS.filter((n) => Number(n.user_id) === Number(req.user.id))
+        .slice()
+        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
+        .slice(0, 50);
+      for (const n of DEMO_NOTIFICATIONS) {
+        if (Number(n.user_id) === Number(req.user.id)) n.is_read = 1;
+      }
+    } else {
+      items = await query("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50", [
+        req.user.id,
+      ]);
+      await query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0", [req.user.id]);
+    }
     res.locals.unread = 0;
     res.render("shared/notifications", { title: "Notifications", items });
   } catch (err) {
@@ -343,7 +354,9 @@ function passwordResetGet(req, res) {
 async function passwordResetPost(req, res, next) {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
-    const user = await queryOne("SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1", [email]);
+    const user = !database.isDatabaseAvailable
+      ? DEMO_USERS.find((u) => u.email.toLowerCase() === email && u.is_active !== 0) || null
+      : await queryOne("SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1", [email]);
     if (user) {
       const token = createActionToken(user, "reset", 60);
       const link = `${req.protocol}://${req.get("host")}/reset/${encodeURIComponent(token)}/`;
@@ -369,7 +382,9 @@ async function passwordResetConfirmGet(req, res, next) {
     const data = verifyActionToken(req.params.token, "reset");
     let validlink = false;
     if (data) {
-      const user = await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id]);
+      const user = !database.isDatabaseAvailable
+        ? DEMO_USERS.find((u) => Number(u.id) === Number(data.id) && u.is_active !== 0) || null
+        : await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id]);
       validlink = Boolean(user && String(user.password || "").slice(-12) === data.h);
     }
     const fields = normalizeFields([
@@ -385,7 +400,11 @@ async function passwordResetConfirmGet(req, res, next) {
 async function passwordResetConfirmPost(req, res, next) {
   try {
     const data = verifyActionToken(req.params.token, "reset");
-    const user = data ? await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id]) : null;
+    const user = data
+      ? !database.isDatabaseAvailable
+        ? DEMO_USERS.find((u) => Number(u.id) === Number(data.id) && u.is_active !== 0) || null
+        : await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id])
+      : null;
     const validlink = Boolean(user && String(user.password || "").slice(-12) === data.h);
     if (!validlink) {
       return res.render("registration/reset_confirm", { title: "Choose a new password", validlink: false, fields: [] });
@@ -411,7 +430,11 @@ async function passwordResetConfirmPost(req, res, next) {
     }
 
     const hash = await hashPassword(new1);
-    await query("UPDATE users SET password = ? WHERE id = ?", [hash, user.id]);
+    if (!database.isDatabaseAvailable) {
+      user.password = hash;
+    } else {
+      await query("UPDATE users SET password = ? WHERE id = ?", [hash, user.id]);
+    }
     await audit(req, "Reset password", user);
     return res.redirect("/reset/complete/");
   } catch (err) {

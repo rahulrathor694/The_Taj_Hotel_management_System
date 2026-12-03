@@ -3,10 +3,15 @@ const { query, queryOne, withTransaction } = database;
 const { ID_TYPES, PAYMENT_METHODS, REVIEW_KINDS } = require("../config/constants");
 const {
   DEMO_BOOKINGS,
+  DEMO_COMPLAINTS,
   DEMO_PAYMENTS,
   DEMO_REFUNDS,
+  DEMO_REVIEWS,
   DEMO_ROOMS,
   DEMO_ROOM_TYPES,
+  DEMO_SERVICES,
+  DEMO_SERVICE_ORDERS,
+  DEMO_TICKETS,
   createDemoBooking,
   getDemoRoomsWithTypes,
   modifyDemoBooking,
@@ -444,8 +449,12 @@ async function bookingDetail(req, res, next) {
     const payments = usingDemo
       ? DEMO_PAYMENTS.filter((p) => p.booking_id === b.id)
       : await query("SELECT * FROM payments WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
-    const refunds = usingDemo ? [] : await query("SELECT * FROM refunds WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
-    const services = usingDemo ? [] : await query("SELECT id, name, price FROM services WHERE is_active = 1 ORDER BY name");
+    const refunds = usingDemo
+      ? DEMO_REFUNDS.filter((rf) => rf.booking_id === b.id)
+      : await query("SELECT * FROM refunds WHERE booking_id = ? ORDER BY created_at DESC", [b.id]);
+    const services = usingDemo
+      ? DEMO_SERVICES.filter((s) => s.is_active !== 0)
+      : await query("SELECT id, name, price FROM services WHERE is_active = 1 ORDER BY name");
 
     const payFields = buildPaymentFields();
     const serviceFields = normalizeFields([
@@ -649,16 +658,38 @@ async function orderService(req, res, next) {
     const serviceId = parsePositiveInt(req.body.service);
     const quantity = Number(req.body.quantity);
     const note = String(req.body.note || "").trim().slice(0, 200);
-    const service = serviceId ? await queryOne("SELECT * FROM services WHERE id = ? AND is_active = 1", [serviceId]) : null;
+    const service = serviceId
+      ? !database.isDatabaseAvailable
+        ? DEMO_SERVICES.find((s) => s.id === serviceId && s.is_active !== 0) || null
+        : await queryOne("SELECT * FROM services WHERE id = ? AND is_active = 1", [serviceId])
+      : null;
 
     if (!service || !Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
       req.flash("error", "Check the service and quantity.");
     } else {
       const site = await getSiteSettings();
-      await query(
-        "INSERT INTO service_orders (booking_id, service_id, quantity, unit_price, tax_rate, status, note) VALUES (?, ?, ?, ?, ?, 'REQUESTED', ?)",
-        [obj.id, service.id, quantity, service.price, site.service_gst, note]
-      );
+      if (!database.isDatabaseAvailable) {
+        const nextId = DEMO_SERVICE_ORDERS.reduce((m, o) => Math.max(m, Number(o.id) || 0), 0) + 1;
+        DEMO_SERVICE_ORDERS.unshift({
+          id: nextId,
+          booking_id: obj.id,
+          booking_reference: obj.reference,
+          room_number: obj.room_number,
+          service_id: service.id,
+          service_name: service.name,
+          quantity,
+          unit_price: service.price,
+          tax_rate: site.service_gst,
+          status: "REQUESTED",
+          note,
+          created_at: new Date().toISOString(),
+        });
+      } else {
+        await query(
+          "INSERT INTO service_orders (booking_id, service_id, quantity, unit_price, tax_rate, status, note) VALUES (?, ?, ?, ?, ?, 'REQUESTED', ?)",
+          [obj.id, service.id, quantity, service.price, site.service_gst, note]
+        );
+      }
       req.flash("success", "Request sent to our team.");
     }
     return res.redirect(`/account/bookings/${obj.id}/`);
@@ -681,7 +712,11 @@ async function reviews(req, res, next) {
   try {
     const usingDemo = !database.isDatabaseAvailable;
     const mine = usingDemo
-      ? []
+      ? DEMO_REVIEWS.filter(
+          (r) =>
+            Number(r.customer_id) === Number(req.user.id) ||
+            DEMO_BOOKINGS.some((b) => b.id === r.booking_id && Number(b.customer_id) === Number(req.user.id))
+        )
       : await query(
           `SELECT r.* FROM reviews r
            JOIN bookings b ON r.booking_id = b.id
@@ -720,19 +755,40 @@ async function reviews(req, res, next) {
         if (!values.comment || values.comment.length > 2000) errors.comment = ["Enter your review comment (up to 2000 chars)."];
 
         if (!errors.kind) {
-          const dup = await queryOne("SELECT id FROM reviews WHERE booking_id = ? AND kind = ?", [
-            booking.id,
-            values.kind,
-          ]);
+          const dup = usingDemo
+            ? DEMO_REVIEWS.find((r) => Number(r.booking_id) === Number(booking.id) && r.kind === values.kind)
+            : await queryOne("SELECT id FROM reviews WHERE booking_id = ? AND kind = ?", [
+                booking.id,
+                values.kind,
+              ]);
           if (dup) errors.kind = ["You have already submitted this review."];
         }
 
         if (Object.keys(errors).length === 0) {
           const photoPath = req.file ? (req.file.storedPath || `reviews/${req.file.filename}`) : "";
-          await query(
-            "INSERT INTO reviews (booking_id, kind, rating, comment, photo, response, is_published) VALUES (?, ?, ?, ?, ?, '', 1)",
-            [booking.id, values.kind, rating, values.comment, photoPath]
-          );
+          if (usingDemo) {
+            const nextId = DEMO_REVIEWS.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
+            DEMO_REVIEWS.unshift({
+              id: nextId,
+              booking_id: booking.id,
+              customer_id: req.user.id,
+              customer_name: req.user.full_name,
+              room_number: booking.room_number,
+              room_type_name: booking.room_type_name,
+              kind: values.kind,
+              rating,
+              comment: values.comment,
+              photo: photoPath,
+              response: "",
+              is_published: 1,
+              created_at: new Date().toISOString(),
+            });
+          } else {
+            await query(
+              "INSERT INTO reviews (booking_id, kind, rating, comment, photo, response, is_published) VALUES (?, ?, ?, ?, ?, '', 1)",
+              [booking.id, values.kind, rating, values.comment, photoPath]
+            );
+          }
           req.flash("success", "Thank you for your review.");
           return res.redirect("/account/reviews/");
         }
@@ -800,6 +856,29 @@ async function support(req, res, next) {
         if (!ticketValues.subject) ticketErrors.subject = ["This field is required."];
         if (!ticketValues.message) ticketErrors.message = ["This field is required."];
         if (Object.keys(ticketErrors).length === 0) {
+          if (usingDemo) {
+            const nextId = DEMO_TICKETS.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0) + 1;
+            const now = new Date().toISOString();
+            DEMO_TICKETS.unshift({
+              id: nextId,
+              customer_id: req.user.id,
+              customer_name: req.user.full_name,
+              subject: ticketValues.subject,
+              status: "OPEN",
+              created_at: now,
+              messages: [
+                {
+                  id: 1,
+                  sender_id: req.user.id,
+                  sender_name: req.user.full_name,
+                  body: ticketValues.message,
+                  created_at: now,
+                },
+              ],
+            });
+            req.flash("success", "Ticket submitted.");
+            return res.redirect(`/account/support/${nextId}/`);
+          }
           const tRes = await query(
             "INSERT INTO support_tickets (customer_id, subject, status) VALUES (?, ?, 'OPEN')",
             [req.user.id, ticketValues.subject]
@@ -820,16 +899,33 @@ async function support(req, res, next) {
         if (!complaintValues.subject) complaintErrors.subject = ["This field is required."];
         if (!complaintValues.details) complaintErrors.details = ["This field is required."];
         let bookingId = null;
+        let owned = null;
         if (complaintValues.booking) {
-          const owned = await ownBooking(req.user.id, complaintValues.booking);
+          owned = await ownBooking(req.user.id, complaintValues.booking);
           if (!owned) complaintErrors.booking = ["Select a valid booking."];
           else bookingId = owned.id;
         }
         if (Object.keys(complaintErrors).length === 0) {
-          await query(
-            "INSERT INTO complaints (customer_id, booking_id, subject, details, status, response) VALUES (?, ?, ?, ?, 'OPEN', '')",
-            [req.user.id, bookingId, complaintValues.subject, complaintValues.details]
-          );
+          if (usingDemo) {
+            const nextId = DEMO_COMPLAINTS.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
+            DEMO_COMPLAINTS.unshift({
+              id: nextId,
+              customer_id: req.user.id,
+              customer_name: req.user.full_name,
+              booking_id: bookingId,
+              booking_reference: owned?.reference || "",
+              subject: complaintValues.subject,
+              details: complaintValues.details,
+              status: "OPEN",
+              response: "",
+              created_at: new Date().toISOString(),
+            });
+          } else {
+            await query(
+              "INSERT INTO complaints (customer_id, booking_id, subject, details, status, response) VALUES (?, ?, ?, ?, 'OPEN', '')",
+              [req.user.id, bookingId, complaintValues.subject, complaintValues.details]
+            );
+          }
           req.flash("success", "Complaint registered.");
           return res.redirect("/account/support/");
         }
@@ -859,12 +955,12 @@ async function support(req, res, next) {
       complaintErrors
     );
 
-    const tickets = await query("SELECT * FROM support_tickets WHERE customer_id = ? ORDER BY created_at DESC", [
-      req.user.id,
-    ]);
-    const complaints = await query("SELECT * FROM complaints WHERE customer_id = ? ORDER BY created_at DESC", [
-      req.user.id,
-    ]);
+    const tickets = usingDemo
+      ? DEMO_TICKETS.filter((t) => Number(t.customer_id) === Number(req.user.id))
+      : await query("SELECT * FROM support_tickets WHERE customer_id = ? ORDER BY created_at DESC", [req.user.id]);
+    const complaints = usingDemo
+      ? DEMO_COMPLAINTS.filter((c) => Number(c.customer_id) === Number(req.user.id))
+      : await query("SELECT * FROM complaints WHERE customer_id = ? ORDER BY created_at DESC", [req.user.id]);
 
     return res.render("customer/support", {
       title: "Help & support",
@@ -882,28 +978,45 @@ async function ticket(req, res, next) {
   try {
     const pk = parsePositiveInt(req.params.pk);
     if (!pk) return res.status(404).render("errors/404");
-    const obj = await queryOne("SELECT * FROM support_tickets WHERE id = ? AND customer_id = ?", [pk, req.user.id]);
+    const usingDemo = !database.isDatabaseAvailable;
+    const obj = usingDemo
+      ? DEMO_TICKETS.find((t) => Number(t.id) === Number(pk) && Number(t.customer_id) === Number(req.user.id)) || null
+      : await queryOne("SELECT * FROM support_tickets WHERE id = ? AND customer_id = ?", [pk, req.user.id]);
     if (!obj) return res.status(404).render("errors/404");
 
     if (req.method === "POST") {
       const msg = String(req.body.message || "").trim().slice(0, 2000);
       if (msg) {
-        await query("INSERT INTO support_messages (ticket_id, sender_id, body) VALUES (?, ?, ?)", [
-          obj.id,
-          req.user.id,
-          msg,
-        ]);
-        await query("UPDATE support_tickets SET status = 'OPEN' WHERE id = ?", [obj.id]);
+        if (usingDemo) {
+          if (!Array.isArray(obj.messages)) obj.messages = [];
+          obj.messages.push({
+            id: obj.messages.length + 1,
+            sender_id: req.user.id,
+            sender_name: req.user.full_name,
+            body: msg,
+            created_at: new Date().toISOString(),
+          });
+          obj.status = "OPEN";
+        } else {
+          await query("INSERT INTO support_messages (ticket_id, sender_id, body) VALUES (?, ?, ?)", [
+            obj.id,
+            req.user.id,
+            msg,
+          ]);
+          await query("UPDATE support_tickets SET status = 'OPEN' WHERE id = ?", [obj.id]);
+        }
         return res.redirect(`/account/support/${obj.id}/`);
       }
     }
 
-    const messagesList = await query(
-      `SELECT sm.*, u.full_name AS sender_name
-       FROM support_messages sm JOIN users u ON sm.sender_id = u.id
-       WHERE sm.ticket_id = ? ORDER BY sm.created_at ASC, sm.id ASC`,
-      [obj.id]
-    );
+    const messagesList = usingDemo
+      ? obj.messages || []
+      : await query(
+          `SELECT sm.*, u.full_name AS sender_name
+           FROM support_messages sm JOIN users u ON sm.sender_id = u.id
+           WHERE sm.ticket_id = ? ORDER BY sm.created_at ASC, sm.id ASC`,
+          [obj.id]
+        );
     return res.render("shared/ticket", {
       title: "Support ticket",
       ticket: obj,

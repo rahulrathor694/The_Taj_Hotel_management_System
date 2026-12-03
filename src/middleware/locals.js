@@ -1,6 +1,7 @@
 const database = require("../config/database");
 const { queryOne } = database;
 const { STAFF_PERMISSIONS, badgeClass, displayLabel } = require("../config/constants");
+const { DEMO_NOTIFICATIONS } = require("../config/demoData");
 const { getSiteSettings } = require("../services/siteService");
 const { hasPerm } = require("./auth");
 const { ensureCsrfToken } = require("./csrf");
@@ -65,6 +66,8 @@ async function injectLocals(req, res, next) {
     if (user && database.isDatabaseAvailable) {
       const row = await queryOne("SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0", [user.id]);
       unread = Number(row?.cnt || 0);
+    } else if (user) {
+      unread = DEMO_NOTIFICATIONS.filter((n) => Number(n.user_id) === Number(user.id) && !n.is_read).length;
     }
 
     const reqPath = req.path || "/";

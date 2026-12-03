@@ -3,7 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const multer = require("multer");
 const env = require("../config/env");
-const { getSupabaseAdmin } = require("../config/supabase");
+const { ensureStorageBucket, getSupabaseAdmin } = require("../config/supabase");
 
 const ALLOWED_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
@@ -58,6 +58,7 @@ function createImageUploader(subfolder) {
             return next(new Error("Image uploads require Supabase Storage on Vercel."));
           }
           try {
+            await ensureStorageBucket();
             const ext = path.extname(req.file.originalname || "").toLowerCase();
             const unique = crypto.randomBytes(6).toString("hex");
             const objectPath = `${subfolder}/${Date.now()}_${unique}${ext}`;

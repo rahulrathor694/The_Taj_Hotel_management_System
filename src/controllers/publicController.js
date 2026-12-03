@@ -1,5 +1,6 @@
 const database = require("../config/database");
 const { query, queryOne } = database;
+const env = require("../config/env");
 const bookingService = require("../services/bookingService");
 const { getSiteSettings } = require("../services/siteService");
 const rules = require("../services/rulesService");
@@ -292,7 +293,12 @@ async function faq(req, res, next) {
 }
 
 function health(_req, res) {
-  return res.json({ status: "ok" });
+  return res.json({
+    status: "ok",
+    mode: database.isDatabaseAvailable ? "database" : "demo",
+    dbEngine: env.dbEngine,
+    supabaseConfigured: Boolean(env.supabase?.url && env.supabase?.bucket),
+  });
 }
 
 module.exports = {

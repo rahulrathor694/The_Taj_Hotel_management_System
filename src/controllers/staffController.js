@@ -10,9 +10,12 @@ const {
 } = require("../config/constants");
 const {
   DEMO_BOOKINGS,
+  DEMO_COMPLAINTS,
   DEMO_PAYMENTS,
   DEMO_ROOMS,
+  DEMO_SERVICE_ORDERS,
   DEMO_TASKS,
+  DEMO_TICKETS,
   applyDemoBookingAction,
   getDemoRoomsWithTypes,
 } = require("../config/demoData");
@@ -598,15 +601,23 @@ async function taskNew(req, res, next) {
 
 async function complaints(req, res, next) {
   try {
+    const usingDemo = !database.isDatabaseAvailable;
     if (req.method === "POST") {
       const compId = parsePositiveInt(req.body.complaint);
       if (!compId) return res.status(404).render("errors/404");
-      const obj = await queryOne("SELECT * FROM complaints WHERE id = ?", [compId]);
+      const obj = usingDemo
+        ? DEMO_COMPLAINTS.find((c) => Number(c.id) === Number(compId)) || null
+        : await queryOne("SELECT * FROM complaints WHERE id = ?", [compId]);
       if (!obj) return res.status(404).render("errors/404");
       const status = String(req.body.status || "");
       if (COMPLAINT_STATUSES.includes(status)) {
         const responseText = String(req.body.response || "").slice(0, 2000);
-        await query("UPDATE complaints SET status = ?, response = ? WHERE id = ?", [status, responseText, obj.id]);
+        if (usingDemo) {
+          obj.status = status;
+          obj.response = responseText;
+        } else {
+          await query("UPDATE complaints SET status = ?, response = ? WHERE id = ?", [status, responseText, obj.id]);
+        }
         await notify(
           obj.customer_id,
           `Your complaint '${obj.subject}' is ${status.toLowerCase().replace(/_/g, " ")}.`
@@ -616,18 +627,22 @@ async function complaints(req, res, next) {
       return res.redirect("/staff/complaints/");
     }
 
-    const complaintList = await query(
-      `SELECT c.*, u.full_name AS customer_name, b.reference AS booking_reference
-       FROM complaints c
-       JOIN users u ON c.customer_id = u.id
-       LEFT JOIN bookings b ON c.booking_id = b.id
-       ORDER BY c.created_at DESC LIMIT 100`
-    );
-    const tickets = await query(
-      `SELECT st.*, u.full_name AS customer_name
-       FROM support_tickets st JOIN users u ON st.customer_id = u.id
-       ORDER BY st.created_at DESC LIMIT 100`
-    );
+    const complaintList = usingDemo
+      ? DEMO_COMPLAINTS
+      : await query(
+          `SELECT c.*, u.full_name AS customer_name, b.reference AS booking_reference
+           FROM complaints c
+           JOIN users u ON c.customer_id = u.id
+           LEFT JOIN bookings b ON c.booking_id = b.id
+           ORDER BY c.created_at DESC LIMIT 100`
+        );
+    const tickets = usingDemo
+      ? DEMO_TICKETS
+      : await query(
+          `SELECT st.*, u.full_name AS customer_name
+           FROM support_tickets st JOIN users u ON st.customer_id = u.id
+           ORDER BY st.created_at DESC LIMIT 100`
+        );
     return res.render("staff/complaints", {
       title: "Complaints and support",
       complaints: complaintList,
@@ -643,36 +658,53 @@ async function ticket(req, res, next) {
   try {
     const pk = parsePositiveInt(req.params.pk);
     if (!pk) return res.status(404).render("errors/404");
-    const obj = await queryOne(
-      `SELECT st.*, u.full_name AS customer_name
-       FROM support_tickets st JOIN users u ON st.customer_id = u.id
-       WHERE st.id = ?`,
-      [pk]
-    );
+    const usingDemo = !database.isDatabaseAvailable;
+    const obj = usingDemo
+      ? DEMO_TICKETS.find((t) => Number(t.id) === Number(pk)) || null
+      : await queryOne(
+          `SELECT st.*, u.full_name AS customer_name
+           FROM support_tickets st JOIN users u ON st.customer_id = u.id
+           WHERE st.id = ?`,
+          [pk]
+        );
     if (!obj) return res.status(404).render("errors/404");
 
     if (req.method === "POST") {
       const msg = String(req.body.message || "").trim().slice(0, 2000);
       if (msg) {
-        await query("INSERT INTO support_messages (ticket_id, sender_id, body) VALUES (?, ?, ?)", [
-          obj.id,
-          req.user.id,
-          msg,
-        ]);
         const newStatus = req.body.close ? "CLOSED" : "ANSWERED";
-        await query("UPDATE support_tickets SET status = ? WHERE id = ?", [newStatus, obj.id]);
+        if (usingDemo) {
+          if (!Array.isArray(obj.messages)) obj.messages = [];
+          obj.messages.push({
+            id: obj.messages.length + 1,
+            sender_id: req.user.id,
+            sender_name: req.user.full_name,
+            body: msg,
+            created_at: new Date().toISOString(),
+          });
+          obj.status = newStatus;
+        } else {
+          await query("INSERT INTO support_messages (ticket_id, sender_id, body) VALUES (?, ?, ?)", [
+            obj.id,
+            req.user.id,
+            msg,
+          ]);
+          await query("UPDATE support_tickets SET status = ? WHERE id = ?", [newStatus, obj.id]);
+        }
         await notify(obj.customer_id, `New reply on ticket '${obj.subject}'.`);
         await audit(req, `Replied to ticket ${pk}`);
         return res.redirect(`/staff/tickets/${pk}/`);
       }
     }
 
-    const ticketMessages = await query(
-      `SELECT sm.*, u.full_name AS sender_name
-       FROM support_messages sm JOIN users u ON sm.sender_id = u.id
-       WHERE sm.ticket_id = ? ORDER BY sm.created_at ASC, sm.id ASC`,
-      [obj.id]
-    );
+    const ticketMessages = usingDemo
+      ? obj.messages || []
+      : await query(
+          `SELECT sm.*, u.full_name AS sender_name
+           FROM support_messages sm JOIN users u ON sm.sender_id = u.id
+           WHERE sm.ticket_id = ? ORDER BY sm.created_at ASC, sm.id ASC`,
+          [obj.id]
+        );
     return res.render("shared/ticket", {
       title: "Support ticket",
       ticket: obj,
@@ -686,30 +718,41 @@ async function ticket(req, res, next) {
 
 async function services(req, res, next) {
   try {
+    const usingDemo = !database.isDatabaseAvailable;
     if (req.method === "POST") {
       const orderId = parsePositiveInt(req.body.order);
       if (!orderId) return res.status(404).render("errors/404");
-      const order = await queryOne(
-        "SELECT * FROM service_orders WHERE id = ? AND status IN ('REQUESTED', 'IN_PROGRESS')",
-        [orderId]
-      );
+      const order = usingDemo
+        ? DEMO_SERVICE_ORDERS.find(
+            (o) => Number(o.id) === Number(orderId) && ["REQUESTED", "IN_PROGRESS"].includes(o.status)
+          ) || null
+        : await queryOne(
+            "SELECT * FROM service_orders WHERE id = ? AND status IN ('REQUESTED', 'IN_PROGRESS')",
+            [orderId]
+          );
       if (!order) return res.status(404).render("errors/404");
       const status = String(req.body.status || "");
       if (SERVICE_ORDER_STATUSES.includes(status)) {
-        await query("UPDATE service_orders SET status = ? WHERE id = ?", [status, order.id]);
+        if (usingDemo) {
+          order.status = status;
+        } else {
+          await query("UPDATE service_orders SET status = ? WHERE id = ?", [status, order.id]);
+        }
         await audit(req, `Service order ${order.id} set to ${status}`);
       }
       return res.redirect("/staff/services/");
     }
 
-    const orders = await query(
-      `SELECT so.*, b.reference AS booking_reference, r.number AS room_number, s.name AS service_name
-       FROM service_orders so
-       JOIN bookings b ON so.booking_id = b.id
-       JOIN rooms r ON b.room_id = r.id
-       JOIN services s ON so.service_id = s.id
-       ORDER BY so.created_at DESC LIMIT 100`
-    );
+    const orders = usingDemo
+      ? DEMO_SERVICE_ORDERS
+      : await query(
+          `SELECT so.*, b.reference AS booking_reference, r.number AS room_number, s.name AS service_name
+           FROM service_orders so
+           JOIN bookings b ON so.booking_id = b.id
+           JOIN rooms r ON b.room_id = r.id
+           JOIN services s ON so.service_id = s.id
+           ORDER BY so.created_at DESC LIMIT 100`
+        );
     return res.render("staff/services", {
       title: "Service requests",
       orders,

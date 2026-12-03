@@ -8,10 +8,13 @@ const {
   STAFF_PERMISSIONS,
 } = require("../config/constants");
 const {
+  DEMO_ACTIVITY_LOGS,
   DEMO_BOOKINGS,
+  DEMO_COMPLAINTS,
   DEMO_INVOICES,
   DEMO_PAYMENTS,
   DEMO_REFUNDS,
+  DEMO_REVIEWS,
   DEMO_TASKS,
   DEMO_USERS,
   applyDemoBookingAction,
@@ -1094,39 +1097,66 @@ async function staffEdit(req, res, next) {
 
 async function feedback(req, res, next) {
   try {
+    const usingDemo = !database.isDatabaseAvailable;
     if (req.method === "POST") {
       const reviewId = parsePositiveInt(req.body.review);
       if (!reviewId) return res.status(404).render("errors/404");
-      const review = await queryOne("SELECT id FROM reviews WHERE id = ?", [reviewId]);
+      const review = usingDemo
+        ? DEMO_REVIEWS.find((r) => Number(r.id) === Number(reviewId)) || null
+        : await queryOne("SELECT id FROM reviews WHERE id = ?", [reviewId]);
       if (!review) return res.status(404).render("errors/404");
       const responseText = String(req.body.response || "").slice(0, 2000);
       const isPublished = req.body.published ? 1 : 0;
-      await query("UPDATE reviews SET response = ?, is_published = ? WHERE id = ?", [responseText, isPublished, review.id]);
+      if (usingDemo) {
+        review.response = responseText;
+        review.is_published = isPublished;
+      } else {
+        await query("UPDATE reviews SET response = ?, is_published = ? WHERE id = ?", [responseText, isPublished, review.id]);
+      }
       await audit(req, `Responded to review ${review.id}`);
       return res.redirect("/panel/feedback/");
     }
 
-    const reviews = await query(
-      `SELECT r.*, u.full_name AS customer_name, rm.number AS room_number, rt.name AS room_type_name
-       FROM reviews r
-       JOIN bookings b ON r.booking_id = b.id
-       JOIN users u ON b.customer_id = u.id
-       JOIN rooms rm ON b.room_id = rm.id
-       JOIN room_types rt ON rm.room_type_id = rt.id
-       ORDER BY r.created_at DESC LIMIT 100`
-    );
-    const summaryRow = await queryOne("SELECT AVG(rating) AS avg, COUNT(*) AS n FROM reviews");
-    const spreadRows = await query("SELECT rating, COUNT(*) AS cnt FROM reviews GROUP BY rating");
-    const spreadMap = new Map(spreadRows.map((r) => [Number(r.rating), Number(r.cnt)]));
-    const spread = [1, 2, 3, 4, 5].map((i) => spreadMap.get(i) || 0);
-    const openComp = await queryOne("SELECT COUNT(*) AS cnt FROM complaints WHERE status <> 'RESOLVED'");
+    let reviews;
+    let avgRating = null;
+    let totalReviews = 0;
+    let spread = [0, 0, 0, 0, 0];
+    let openComplaints = 0;
+
+    if (usingDemo) {
+      reviews = DEMO_REVIEWS;
+      totalReviews = reviews.length;
+      if (totalReviews > 0) {
+        avgRating = reviews.reduce((s, r) => s + Number(r.rating || 0), 0) / totalReviews;
+      }
+      spread = [1, 2, 3, 4, 5].map((star) => reviews.filter((r) => Number(r.rating) === star).length);
+      openComplaints = DEMO_COMPLAINTS.filter((c) => c.status !== "RESOLVED").length;
+    } else {
+      reviews = await query(
+        `SELECT r.*, u.full_name AS customer_name, rm.number AS room_number, rt.name AS room_type_name
+         FROM reviews r
+         JOIN bookings b ON r.booking_id = b.id
+         JOIN users u ON b.customer_id = u.id
+         JOIN rooms rm ON b.room_id = rm.id
+         JOIN room_types rt ON rm.room_type_id = rt.id
+         ORDER BY r.created_at DESC LIMIT 100`
+      );
+      const summaryRow = await queryOne("SELECT AVG(rating) AS avg, COUNT(*) AS n FROM reviews");
+      const spreadRows = await query("SELECT rating, COUNT(*) AS cnt FROM reviews GROUP BY rating");
+      const spreadMap = new Map(spreadRows.map((r) => [Number(r.rating), Number(r.cnt)]));
+      spread = [1, 2, 3, 4, 5].map((i) => spreadMap.get(i) || 0);
+      const openComp = await queryOne("SELECT COUNT(*) AS cnt FROM complaints WHERE status <> 'RESOLVED'");
+      avgRating = summaryRow?.avg ? Number(summaryRow.avg) : null;
+      totalReviews = Number(summaryRow?.n || 0);
+      openComplaints = Number(openComp?.cnt || 0);
+    }
 
     return res.render("manage/feedback", {
       title: "Reviews and satisfaction",
       reviews,
-      summary: { avg: summaryRow?.avg ? Number(summaryRow.avg) : null, n: Number(summaryRow?.n || 0) },
+      summary: { avg: avgRating, n: totalReviews },
       chart: { labels: ["1★", "2★", "3★", "4★", "5★"], values: spread },
-      openComplaints: Number(openComp?.cnt || 0),
+      openComplaints,
     });
   } catch (err) {
     return next(err);
@@ -1206,6 +1236,19 @@ async function settingsView(req, res, next) {
 async function activity(req, res, next) {
   try {
     const q = String(req.query.q || "").trim();
+    if (!database.isDatabaseAvailable) {
+      const ql = q.toLowerCase();
+      const logs = DEMO_ACTIVITY_LOGS.filter(
+        (al) =>
+          !ql ||
+          String(al.user_email || "").toLowerCase().includes(ql) ||
+          String(al.action || "").toLowerCase().includes(ql)
+      )
+        .slice()
+        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
+        .slice(0, 300);
+      return res.render("manage/activity", { title: "Activity logs", logs, q });
+    }
     const params = [];
     let sql = `SELECT al.*, u.email AS user_email, u.role AS user_role FROM activity_logs al LEFT JOIN users u ON al.user_id = u.id`;
     if (q) {
