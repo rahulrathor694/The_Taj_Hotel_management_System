@@ -13,6 +13,7 @@ const {
   DEMO_PAYMENTS,
   DEMO_ROOMS,
   applyDemoBookingAction,
+  getDemoRoomsWithTypes,
 } = require("../config/demoData");
 const { hasPerm } = require("../middleware/auth");
 const { audit, notify } = require("../services/auditService");
@@ -321,7 +322,8 @@ async function paymentVerify(req, res, next) {
 
 async function rooms(req, res, next) {
   try {
-    await bookingService.refreshReservations();
+    const usingDemo = !database.isDatabaseAvailable;
+    if (!usingDemo) await bookingService.refreshReservations();
     let allowed = [];
     if (hasPerm(req.user, "update_room_status")) {
       allowed = [...STAFF_ROOM_STATUSES];
@@ -334,7 +336,9 @@ async function rooms(req, res, next) {
     if (req.method === "POST") {
       const roomId = parsePositiveInt(req.body.room);
       if (!roomId) return res.status(404).render("errors/404");
-      const room = await queryOne("SELECT * FROM rooms WHERE id = ?", [roomId]);
+      const room = usingDemo
+        ? DEMO_ROOMS.find((r) => r.id === roomId)
+        : await queryOne("SELECT * FROM rooms WHERE id = ?", [roomId]);
       if (!room) return res.status(404).render("errors/404");
 
       const status = String(req.body.status || "");
@@ -347,8 +351,12 @@ async function rooms(req, res, next) {
         return res.status(403).render("errors/403");
       }
       try {
-        await bookingService.setRoomStatus(room.id, status, req.user);
-        await audit(req, `Room ${room.number} set to ${status}`);
+        if (usingDemo) {
+          room.status = status;
+        } else {
+          await bookingService.setRoomStatus(room.id, status, req.user);
+          await audit(req, `Room ${room.number} set to ${status}`);
+        }
         req.flash("success", `Room ${room.number} updated.`);
       } catch (err) {
         if (err instanceof bookingService.BookingError) {
@@ -360,15 +368,19 @@ async function rooms(req, res, next) {
       return res.redirect("/staff/rooms/");
     }
 
-    const roomList = await query(
-      `SELECT r.*, rt.name AS room_type_name
-       FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
-       WHERE r.is_active = 1 ORDER BY r.number`
-    );
-    const myTaskRooms = await query(
-      "SELECT DISTINCT room_id FROM tasks WHERE assigned_to_id = ? AND status <> 'DONE' AND room_id IS NOT NULL",
-      [req.user.id]
-    );
+    const roomList = usingDemo
+      ? getDemoRoomsWithTypes()
+      : await query(
+          `SELECT r.*, rt.name AS room_type_name
+           FROM rooms r JOIN room_types rt ON r.room_type_id = rt.id
+           WHERE r.is_active = 1 ORDER BY r.number`
+        );
+    const myTaskRooms = usingDemo
+      ? []
+      : await query(
+          "SELECT DISTINCT room_id FROM tasks WHERE assigned_to_id = ? AND status <> 'DONE' AND room_id IS NOT NULL",
+          [req.user.id]
+        );
     const mine = new Set(myTaskRooms.map((t) => t.room_id));
 
     return res.render("staff/rooms", {

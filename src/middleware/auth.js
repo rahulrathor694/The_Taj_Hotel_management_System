@@ -10,7 +10,11 @@ async function loadUser(req, res, next) {
       if (!database.isDatabaseAvailable) {
         const reg = req.session.registeredDemoUser;
         const pool = reg ? [...DEMO_USERS, reg] : DEMO_USERS;
-        user = pool.find((u) => u.id === Number(req.session.userId)) || null;
+        const found = pool.find((u) => u.id === Number(req.session.userId)) || null;
+        if (found) {
+          const patch = req.session.demoProfilePatch;
+          user = patch ? { ...found, ...patch } : found;
+        }
       } else {
         user = await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [req.session.userId]);
         if (user && user.role === "STAFF") {

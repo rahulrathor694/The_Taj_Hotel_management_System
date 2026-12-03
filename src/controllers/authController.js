@@ -283,7 +283,10 @@ async function changePasswordPost(req, res, next) {
     const new2 = String(req.body.new_password2 || "");
     const errors = {};
 
-    if (!(await verifyPassword(oldPwd, req.user.password))) {
+    const validOld = req.user.password
+      ? await verifyPassword(oldPwd, req.user.password)
+      : !database.isDatabaseAvailable && oldPwd === DEMO_PASSWORD;
+    if (!validOld) {
       errors.old_password = ["Your current password was entered incorrectly."];
     }
     const pwdErrors = validatePasswordStrength(new1, {
@@ -304,8 +307,14 @@ async function changePasswordPost(req, res, next) {
     }
 
     const newHash = await hashPassword(new1);
-    await query("UPDATE users SET password = ? WHERE id = ?", [newHash, req.user.id]);
-    await audit(req, "Changed password");
+    if (!database.isDatabaseAvailable) {
+      const target = DEMO_USERS.find((u) => u.id === req.user.id) || req.session?.registeredDemoUser;
+      if (target) target.password = newHash;
+      if (req.session) req.session.demoProfilePatch = { ...(req.session.demoProfilePatch || {}), password: newHash };
+    } else {
+      await query("UPDATE users SET password = ? WHERE id = ?", [newHash, req.user.id]);
+      await audit(req, "Changed password");
+    }
     req.flash("success", "Password changed.");
     return res.redirect(ROLE_HOME[req.user.role] || "/");
   } catch (err) {
@@ -437,13 +446,30 @@ async function profileMotionPost(req, res, next) {
     const avatarUrl = String(req.body.avatar_url || "").trim().slice(0, 500);
     const animationUrl = String(req.body.animation_url || "").trim().slice(0, 500);
 
-    await query("UPDATE users SET avatar_url = ?, animation_url = ? WHERE id = ?", [
-      avatarUrl,
-      animationUrl,
-      req.user.id,
-    ]);
+    if (!database.isDatabaseAvailable) {
+      const target = DEMO_USERS.find((u) => u.id === req.user.id);
+      if (target) {
+        target.avatar_url = avatarUrl;
+        target.animation_url = animationUrl;
+        target.animation_preset = validPreset;
+      }
+      if (req.session) {
+        req.session.demoProfilePatch = {
+          ...(req.session.demoProfilePatch || {}),
+          avatar_url: avatarUrl,
+          animation_url: animationUrl,
+          animation_preset: validPreset,
+        };
+      }
+    } else {
+      await query("UPDATE users SET avatar_url = ?, animation_url = ? WHERE id = ?", [
+        avatarUrl,
+        animationUrl,
+        req.user.id,
+      ]);
+      await audit(req, `Updated profile appearance (${validPreset})`);
+    }
     req.flash("success", "Profile appearance settings saved.");
-    await audit(req, `Updated profile appearance (${validPreset})`);
     return res.redirect("/profile/motion/");
   } catch (err) {
     return next(err);

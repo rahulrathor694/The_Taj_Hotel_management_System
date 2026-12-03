@@ -149,18 +149,30 @@ function profileFields(values = {}, errors = {}) {
   );
 }
 
-async function ensureCustomerProfile(userId) {
-  let profile = await queryOne("SELECT * FROM customers WHERE user_id = ?", [userId]);
-  if (!profile) {
-    await query("INSERT INTO customers (user_id) VALUES (?)", [userId]);
-    profile = await queryOne("SELECT * FROM customers WHERE user_id = ?", [userId]);
+async function ensureCustomerProfile(user) {
+  if (!database.isDatabaseAvailable) {
+    return (
+      user.customerProfile || {
+        address: "",
+        city: "Udaipur",
+        state: "Rajasthan",
+        pin_code: "",
+        id_type: "",
+        id_last4: "",
+      }
+    );
   }
-  return profile;
+  let profile = await queryOne("SELECT * FROM customers WHERE user_id = ?", [user.id]);
+  if (!profile) {
+    await query("INSERT INTO customers (user_id) VALUES (?)", [user.id]);
+    profile = await queryOne("SELECT * FROM customers WHERE user_id = ?", [user.id]);
+  }
+  return profile || { address: "", city: "", state: "", pin_code: "", id_type: "", id_last4: "" };
 }
 
 async function profileGet(req, res, next) {
   try {
-    const profile = await ensureCustomerProfile(req.user.id);
+    const profile = await ensureCustomerProfile(req.user);
     const values = {
       full_name: req.user.full_name,
       mobile: req.user.mobile,
@@ -185,7 +197,7 @@ async function profileGet(req, res, next) {
 
 async function profilePost(req, res, next) {
   try {
-    await ensureCustomerProfile(req.user.id);
+    await ensureCustomerProfile(req.user);
     const values = {
       full_name: String(req.body.full_name || "").trim(),
       mobile: String(req.body.mobile || "").trim(),
@@ -218,15 +230,41 @@ async function profilePost(req, res, next) {
       });
     }
 
-    await withTransaction(async (conn) => {
-      await query("UPDATE users SET full_name = ?, mobile = ? WHERE id = ?", [values.full_name, mobile, req.user.id], conn);
-      await query(
-        "UPDATE customers SET address = ?, city = ?, state = ?, pin_code = ?, id_type = ?, id_last4 = ? WHERE user_id = ?",
-        [values.address, values.city, values.state, values.pin_code, values.id_type, values.id_last4, req.user.id],
-        conn
-      );
-    });
-    await audit(req, "Updated profile");
+    if (!database.isDatabaseAvailable) {
+      const customerProfile = {
+        address: values.address,
+        city: values.city,
+        state: values.state,
+        pin_code: values.pin_code,
+        id_type: values.id_type,
+        id_last4: values.id_last4,
+      };
+      const { DEMO_USERS } = require("../config/demoData");
+      const target = DEMO_USERS.find((u) => u.id === req.user.id);
+      if (target) {
+        target.full_name = values.full_name;
+        target.mobile = mobile;
+        target.customerProfile = customerProfile;
+      }
+      if (req.session) {
+        req.session.demoProfilePatch = {
+          ...(req.session.demoProfilePatch || {}),
+          full_name: values.full_name,
+          mobile,
+          customerProfile,
+        };
+      }
+    } else {
+      await withTransaction(async (conn) => {
+        await query("UPDATE users SET full_name = ?, mobile = ? WHERE id = ?", [values.full_name, mobile, req.user.id], conn);
+        await query(
+          "UPDATE customers SET address = ?, city = ?, state = ?, pin_code = ?, id_type = ?, id_last4 = ? WHERE user_id = ?",
+          [values.address, values.city, values.state, values.pin_code, values.id_type, values.id_last4, req.user.id],
+          conn
+        );
+      });
+      await audit(req, "Updated profile");
+    }
     req.flash("success", "Profile saved.");
     return res.redirect("/account/profile/");
   } catch (err) {
@@ -641,16 +679,21 @@ async function invoice(req, res, next) {
 
 async function reviews(req, res, next) {
   try {
-    const mine = await query(
-      `SELECT r.* FROM reviews r
-       JOIN bookings b ON r.booking_id = b.id
-       WHERE b.customer_id = ? ORDER BY r.created_at DESC`,
-      [req.user.id]
-    );
-    const eligible = await query(
-      "SELECT id, reference FROM bookings WHERE customer_id = ? AND status = 'CHECKED_OUT' ORDER BY created_at DESC",
-      [req.user.id]
-    );
+    const usingDemo = !database.isDatabaseAvailable;
+    const mine = usingDemo
+      ? []
+      : await query(
+          `SELECT r.* FROM reviews r
+           JOIN bookings b ON r.booking_id = b.id
+           WHERE b.customer_id = ? ORDER BY r.created_at DESC`,
+          [req.user.id]
+        );
+    const eligible = usingDemo
+      ? DEMO_BOOKINGS.filter((b) => b.customer_id === req.user.id && b.status === "CHECKED_OUT")
+      : await query(
+          "SELECT id, reference FROM bookings WHERE customer_id = ? AND status = 'CHECKED_OUT' ORDER BY created_at DESC",
+          [req.user.id]
+        );
 
     let booking = null;
     let formFields = null;
@@ -736,9 +779,12 @@ async function reviews(req, res, next) {
 
 async function support(req, res, next) {
   try {
-    const userBookings = await query("SELECT id, reference FROM bookings WHERE customer_id = ? ORDER BY created_at DESC", [
-      req.user.id,
-    ]);
+    const usingDemo = !database.isDatabaseAvailable;
+    const userBookings = usingDemo
+      ? DEMO_BOOKINGS.filter((b) => b.customer_id === req.user.id)
+      : await query("SELECT id, reference FROM bookings WHERE customer_id = ? ORDER BY created_at DESC", [
+          req.user.id,
+        ]);
     let ticketValues = { subject: "", message: "" };
     const ticketErrors = {};
     let complaintValues = { booking: "", subject: "", details: "" };
