@@ -19,5 +19,8 @@ taj
 taj/**
 *.log
 .runtime-*
+_tmp*
+tmp
+tmp/**
 *.sqlite3
 *.db

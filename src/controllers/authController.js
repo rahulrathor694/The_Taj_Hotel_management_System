@@ -47,6 +47,10 @@ async function loginPost(req, res, next) {
       { email },
       errors
     );
+    const renderLoginError = (message, status = 200) => res.status(status).render("account/login", {
+      title: "Sign in", fields, nextUrl,
+      messages: [...(res.locals.messages || []), { tags: "error", text: message }],
+    });
 
     if (Object.keys(errors).length > 0) {
       return res.render("account/login", { title: "Sign in", fields, nextUrl });
@@ -54,8 +58,7 @@ async function loginPost(req, res, next) {
 
     if (!database.isDatabaseAvailable) {
       if (!env.demoMode) {
-        req.flash("error", "Authentication service is temporarily unavailable. Please try again later.");
-        return res.status(503).render("account/login", { title: "Sign in", fields, nextUrl });
+        return renderLoginError("Authentication service is temporarily unavailable. Please try again later.", 503);
       }
       const reg = req.session?.registeredDemoUser;
       const pool = reg ? [...DEMO_USERS, reg] : DEMO_USERS;
@@ -71,8 +74,7 @@ async function loginPost(req, res, next) {
           return res.redirect(nextTarget || ROLE_HOME[demoUser.role] || "/");
         });
       }
-      req.flash("error", "Invalid email or password.");
-      return res.render("account/login", { title: "Sign in", fields, nextUrl });
+      return renderLoginError("Invalid email or password.");
     }
 
     const site = await getSiteSettings();
@@ -82,8 +84,7 @@ async function loginPost(req, res, next) {
       [email, cutoff]
     );
     if (Number(attemptRow?.cnt || 0) >= site.login_max_attempts) {
-      req.flash("error", `Too many failed attempts. Try again in ${site.lockout_minutes} minutes.`);
-      return res.render("account/login", { title: "Sign in", fields, nextUrl });
+      return renderLoginError(`Too many failed attempts. Try again in ${site.lockout_minutes} minutes.`);
     }
 
     const user = await queryOne("SELECT * FROM users WHERE LOWER(email) = ?", [email]);
@@ -105,8 +106,7 @@ async function loginPost(req, res, next) {
       email,
       (req.ip || "").slice(0, 45),
     ]);
-    req.flash("error", "Invalid email or password.");
-    return res.render("account/login", { title: "Sign in", fields, nextUrl });
+    return renderLoginError("Invalid email or password.");
   } catch (err) {
     return next(err);
   }

@@ -123,6 +123,21 @@ describe("PostgreSQL-backed hotel integration", { concurrency: false }, () => {
     await agent.get("/account/").expect(200);
   });
 
+  it("shows failed sign-in errors in the login page and retains persistent lockout protection", async () => {
+    const browser = request.agent(app).set("X-Forwarded-For", "198.51.100.18");
+    const initial = await browser.get("/login/").expect(200);
+    const token = csrfFrom(initial);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const response = await browser.post("/login/").type("form").send({
+        _csrf: token, email: "invalid-login@integration.example", password: "Invalid-test-password-only",
+      }).expect(200);
+      assert.match(response.text, /auth-split-shell/);
+      assert.match(response.text, attempt < 5 ? /Invalid email or password/ : /Too many failed attempts/);
+    }
+    const attempts = await db.queryOne("SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ?", ["invalid-login@integration.example"]);
+    assert.equal(Number(attempts.cnt), 5);
+  });
+
   it("renders the public, administration and department navigation routes with real records", async () => {
     for (const route of ["/rooms/", `/rooms/${roomType.id}/`, "/search/", "/about/", "/compare/", "/dining/", "/banquets/", "/facilities/", "/gallery/", "/contact/", "/reviews/", "/faq/"]) {
       await request(app).get(route).expect(200);
