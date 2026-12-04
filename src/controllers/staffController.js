@@ -313,6 +313,13 @@ async function dashboard(req, res, next) {
       revenueOverview,
       revenueRanges,
       todayIso: today,
+      todayDisplay: new Date(`${today}T00:00:00+05:30`).toLocaleDateString("en-IN", {
+        weekday: "short",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        timeZone: "Asia/Kolkata",
+      }),
     });
   } catch (err) {
     next(err);
