@@ -22,7 +22,7 @@ const bedLabel = (values.bed_type || pending.bedType || 'KING') === 'TWIN'
   <a class="btn btn-outline-dark btn-sm" href="/reserve/<%= roomType.id %>/">Edit Stay Details</a>
 </header>
 
-<form method="post" novalidate>
+<form method="post" novalidate class="checkout-review-form" data-checkout-review>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <div class="row g-4 align-items-start">
     <div class="col-lg-7">
@@ -214,7 +214,7 @@ const bedLabel = (values.bed_type || pending.bedType || 'KING') === 'TWIN'
     </aside>
   </div>
 
-  <div class="review-submit-bar mt-4">
+  <div class="review-submit-bar review-submit-bar--fixed mt-4" data-checkout-actions>
     <div class="form-check m-0">
       <input class="form-check-input <%= errors.agree_policies ? 'is-invalid' : '' %>" type="checkbox" id="chk_agree" name="agree_policies" value="1" <%= values.agree_policies ? 'checked' : '' %> required>
       <label class="form-check-label small" for="chk_agree">

@@ -11,6 +11,18 @@
   };
   search.addEventListener('input', apply);
   filters.forEach(f => f.addEventListener('change', apply));
+  const params = new URLSearchParams(location.search);
+  filters.forEach((filter) => {
+    const value = params.get(filter.dataset.inventoryFilter);
+    if (value && [...filter.options].some((option) => option.value === value)) filter.value = value;
+  });
+  apply();
+  const roomId = params.get('room');
+  if (roomId && /^\d+$/.test(roomId)) {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.querySelector(`[data-pms-drawer-open="room-${roomId}"]`)?.click();
+    }, { once: true });
+  }
   document.querySelector('[data-inventory-refresh]').addEventListener('click', () => location.reload());
   document.querySelectorAll('[data-inventory-view]').forEach(button => button.addEventListener('click', () => {
     const grid = button.dataset.inventoryView === 'grid';

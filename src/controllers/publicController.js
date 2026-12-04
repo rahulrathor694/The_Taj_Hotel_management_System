@@ -190,9 +190,14 @@ async function search(req, res, next) {
         const grouped = new Map();
 
         results = [];
+        const categoryQuotes = new Map();
         for (const room of rooms) {
           const rt = typeMap.get(room.room_type_id);
-          const quote = await bookingService.price(room.room_type_price, check_in, check_out);
+          const quoteKey = `${room.room_type_id}:${room.room_type_price}`;
+          if (!categoryQuotes.has(quoteKey)) {
+            categoryQuotes.set(quoteKey, await bookingService.price(room.room_type_price, check_in, check_out));
+          }
+          const quote = categoryQuotes.get(quoteKey);
           results.push({
             room: { ...room, room_type: rt },
             quote,
@@ -304,11 +309,11 @@ async function reserve(req, res, next) {
     const services = usingDemo ? [] : await query("SELECT * FROM services WHERE is_active = 1 ORDER BY name");
 
     const src = req.method === "POST" ? req.body : req.query;
-    const defaultIn = rules.addDaysIso(rules.todayIso(), 1);
+    const defaultIn = rules.todayIso();
     const defaultOut = rules.addDaysIso(defaultIn, 1);
     const checkIn = String(src.check_in || req.session?.pendingBooking?.checkIn || defaultIn).trim();
     const checkOut = String(src.check_out || req.session?.pendingBooking?.checkOut || defaultOut).trim();
-    const adults = Math.max(1, Math.min(10, Number(src.adults || src.guests || req.session?.pendingBooking?.adults || 2) || 2));
+    const adults = Math.max(1, Math.min(10, Number(src.adults || src.guests || req.session?.pendingBooking?.adults || 1) || 1));
     const children = Math.max(0, Math.min(10, Number(src.children ?? req.session?.pendingBooking?.children ?? 0) || 0));
     const childrenAges = String(src.children_ages || req.session?.pendingBooking?.childrenAges || "").trim().slice(0, 60);
     const roomsCount = Math.max(1, Math.min(6, Number(src.rooms || src.rooms_count || req.session?.pendingBooking?.roomsCount || 1) || 1));

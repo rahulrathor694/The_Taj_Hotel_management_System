@@ -122,7 +122,7 @@
       <div class="mgr-kpi-value"><%= occPct %>%</div>
       <div class="mgr-kpi-sub"><%= kpis.occupiedRooms %> of <%= kpis.totalRooms %> rooms</div>
     </div>
-  </article>
+  <% if (can['rooms.view'] || can.update_room_status || can.housekeeping || can.maintenance) { %><a class="mgr-kpi-hit" href="/staff/rooms/" aria-label="Open Occupancy details"></a><% } %></article>
 
   <article class="mgr-kpi-card">
     <span class="mgr-kpi-icon mgr-kpi-icon--green" aria-hidden="true">
@@ -133,7 +133,7 @@
       <div class="mgr-kpi-value"><%= kpis.expectedArrivals %></div>
       <div class="mgr-kpi-sub">Confirmed: <%= kpis.expectedArrivals %></div>
     </div>
-  </article>
+  <% if (can.view_bookings || can.checkin_checkout) { %><a class="mgr-kpi-hit" href="/staff/front-desk/?queue=arrivals" aria-label="Open Today&#39;s Arrivals details"></a><% } %></article>
 
   <article class="mgr-kpi-card">
     <span class="mgr-kpi-icon mgr-kpi-icon--green" aria-hidden="true">
@@ -144,7 +144,7 @@
       <div class="mgr-kpi-value"><%= expDepartures %></div>
       <div class="mgr-kpi-sub">Confirmed: <%= expDepartures %></div>
     </div>
-  </article>
+  <% if (can.view_bookings || can.checkin_checkout) { %><a class="mgr-kpi-hit" href="/staff/front-desk/?queue=departures" aria-label="Open Today&#39;s Departures details"></a><% } %></article>
 
   <% if (canViewMoney) { %>
     <article class="mgr-kpi-card">
@@ -154,7 +154,7 @@
         <div class="mgr-kpi-value"><%= inr(revToday) %></div>
         <div class="mgr-kpi-sub">This month: <%= inr(revMonth) %></div>
       </div>
-    </article>
+    <% if (can.manage_payments) { %><a class="mgr-kpi-hit" href="/staff/payments/" aria-label="Open Revenue (Today) details"></a><% } %></article>
   <% } else { %>
     <article class="mgr-kpi-card">
       <span class="mgr-kpi-icon mgr-kpi-icon--gold" aria-hidden="true">
@@ -165,7 +165,7 @@
         <div class="mgr-kpi-value"><%= kpis.housekeepingQueue %></div>
         <div class="mgr-kpi-sub"><a class="mgr-card-link" href="/staff/tasks/">View queue</a></div>
       </div>
-    </article>
+    <% if (true) { %><a class="mgr-kpi-hit" href="/staff/tasks/" aria-label="Open Open Work Orders details"></a><% } %></article>
   <% } %>
 </section>
 

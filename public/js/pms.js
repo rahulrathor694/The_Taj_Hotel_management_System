@@ -5,17 +5,20 @@
   document.querySelectorAll('[data-hr-filter]').forEach((form) => {
     const search = form.querySelector('[data-hr-search]');
     const department = form.querySelector('[data-hr-department]');
+    const status = form.querySelector('[data-hr-status]');
     const rows = form.closest('section').querySelectorAll('[data-hr-row]');
     function filterEmployees() {
       const term = search.value.trim().toLowerCase();
       rows.forEach((row) => {
         row.hidden = !row.dataset.search.includes(term) ||
-          Boolean(department.value && row.dataset.department !== department.value);
+          Boolean(department.value && row.dataset.department !== department.value) ||
+          Boolean(status?.value && row.dataset[status.value === 'active' ? 'active' : status.value === 'on_duty' ? 'onDuty' : 'onLeave'] !== 'true');
       });
     }
     form.addEventListener('submit', (event) => event.preventDefault());
     search.addEventListener('input', filterEmployees);
     department.addEventListener('change', filterEmployees);
+    status?.addEventListener('change', filterEmployees);
   });
   const shell = document.getElementById('portal-shell');
   const sidebar = document.getElementById('pms-sidebar');

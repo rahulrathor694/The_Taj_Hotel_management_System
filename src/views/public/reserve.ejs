@@ -19,11 +19,54 @@
 <% if (offerError) { %><div class="alert alert-warning"><%= offerError %></div><% } %>
 
 <div class="row g-4 align-items-start">
-  <div class="col-lg-7">
+  <aside class="col-lg-5 reserve-summary">
     <section class="surface p-4">
+      <div class="d-flex gap-3 align-items-center mb-3">
+        <% if (roomType.cover && (roomType.cover.image || roomType.cover.path)) { %>
+          <img src="<%= mediaUrl(roomType.cover.image || roomType.cover.path) %>" alt="<%= roomType.name %>" class="rounded-2" style="width:92px;height:68px;object-fit:cover;flex:none;">
+        <% } %>
+        <div>
+          <h2 class="h5 mb-1"><%= roomType.name %></h2>
+          <div class="small text-muted">
+            <%= availableCount %> room(s) available &middot; Max <%= roomType.capacity %> guests/room
+          </div>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-sm mb-3">
+          <tbody>
+            <tr><td>Room Charge (<%= config.roomsCount %> room &times; <%= pricing.nights %> night)</td><td class="text-end"><%= inr(pricing.roomSubtotal) %></td></tr>
+            <% if (pricing.discountTotal > 0) { %>
+              <tr class="text-success"><td>Offer Discount (<%= offer ? offer.code : '' %>)</td><td class="text-end">&minus;<%= inr(pricing.discountTotal) %></td></tr>
+            <% } %>
+            <% if (pricing.mealCharge > 0) { %>
+              <tr><td>Meal Plan (<%= config.mealPlan.replace('_', ' ') %>)</td><td class="text-end"><%= inr(pricing.mealCharge) %></td></tr>
+            <% } %>
+            <% if (pricing.extraBedCharge > 0) { %>
+              <tr><td>Extra Bed</td><td class="text-end"><%= inr(pricing.extraBedCharge) %></td></tr>
+            <% } %>
+            <% if (pricing.servicesCharge > 0) { %>
+              <tr><td>Optional Services</td><td class="text-end"><%= inr(pricing.servicesCharge) %></td></tr>
+            <% } %>
+            <tr><td>GST (<%= Number(pricing.taxRate) %>%)</td><td class="text-end"><%= inr(pricing.taxTotal) %></td></tr>
+            <tr class="fw-bold"><td>Estimated Total (Pay at Hotel)</td><td class="text-end"><%= inr(pricing.grandTotal) %></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="guest-payment-note">
+        <strong>Pay at Hotel · Cash on Arrival</strong>
+        <p class="mb-0 small">No online payment required. Physical room number is allocated at check-in.</p>
+      </div>
+    </section>
+  </aside>
+  <div class="col-lg-7 reserve-configuration">
+    <section class="surface p-4 reserve-config-panel" data-reserve-panel>
       <h2 class="h5 mb-3">Stay Configuration</h2>
       <form method="post" id="reserve-config-form">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="reserve-fields-scroll">
         <div class="row g-3 mb-3">
           <div class="col-md-6">
             <label class="form-label" for="res_check_in">Check-in Date</label>
@@ -103,7 +146,8 @@
           </div>
         </div>
 
-        <div class="d-flex flex-wrap gap-2 mt-4">
+        </div>
+        <div class="d-flex flex-wrap gap-2 reserve-actions">
           <button type="submit" formmethod="get" formaction="/reserve/<%= roomType.id %>/" class="btn btn-outline-dark">Update Quote</button>
           <button type="submit" class="btn btn-primary" <%= stayError ? 'disabled' : '' %>>Book Now &rarr;</button>
         </div>
@@ -111,47 +155,6 @@
     </section>
   </div>
 
-  <aside class="col-lg-5">
-    <section class="surface p-4">
-      <div class="d-flex gap-3 align-items-center mb-3">
-        <% if (roomType.cover && (roomType.cover.image || roomType.cover.path)) { %>
-          <img src="<%= mediaUrl(roomType.cover.image || roomType.cover.path) %>" alt="<%= roomType.name %>" class="rounded-2" style="width:92px;height:68px;object-fit:cover;flex:none;">
-        <% } %>
-        <div>
-          <h2 class="h5 mb-1"><%= roomType.name %></h2>
-          <div class="small text-muted">
-            <%= availableCount %> room(s) available &middot; Max <%= roomType.capacity %> guests/room
-          </div>
-        </div>
-      </div>
 
-      <div class="table-responsive">
-        <table class="table table-sm mb-3">
-          <tbody>
-            <tr><td>Room Charge (<%= config.roomsCount %> room &times; <%= pricing.nights %> night)</td><td class="text-end"><%= inr(pricing.roomSubtotal) %></td></tr>
-            <% if (pricing.discountTotal > 0) { %>
-              <tr class="text-success"><td>Offer Discount (<%= offer ? offer.code : '' %>)</td><td class="text-end">&minus;<%= inr(pricing.discountTotal) %></td></tr>
-            <% } %>
-            <% if (pricing.mealCharge > 0) { %>
-              <tr><td>Meal Plan (<%= config.mealPlan.replace('_', ' ') %>)</td><td class="text-end"><%= inr(pricing.mealCharge) %></td></tr>
-            <% } %>
-            <% if (pricing.extraBedCharge > 0) { %>
-              <tr><td>Extra Bed</td><td class="text-end"><%= inr(pricing.extraBedCharge) %></td></tr>
-            <% } %>
-            <% if (pricing.servicesCharge > 0) { %>
-              <tr><td>Optional Services</td><td class="text-end"><%= inr(pricing.servicesCharge) %></td></tr>
-            <% } %>
-            <tr><td>GST (<%= Number(pricing.taxRate) %>%)</td><td class="text-end"><%= inr(pricing.taxTotal) %></td></tr>
-            <tr class="fw-bold"><td>Estimated Total (Pay at Hotel)</td><td class="text-end"><%= inr(pricing.grandTotal) %></td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="guest-payment-note">
-        <strong>Pay at Hotel · Cash on Arrival</strong>
-        <p class="mb-0 small">No online payment required. Physical room number is allocated at check-in.</p>
-      </div>
-    </section>
-  </aside>
 </div>
 <%- include('../layouts/bottom') %>

@@ -89,7 +89,7 @@
   </header>
 
   <section class="rms-kpi-strip" aria-label="Guests summary">
-    <a class="rms-kpi-card gst-kpi-btn is-active text-decoration-none" href="<%= currentPath %>">
+    <a class="rms-kpi-card gst-kpi-btn text-decoration-none<%= !filters.status && !filters.verification ? ' is-active' : '' %>" href="<%= currentPath %>">
       <div class="rms-kpi-meta">
         <span class="rms-kpi-label">Total Guests</span>
         <strong class="rms-kpi-value"><%= kpiData.totalGuests %></strong>
@@ -99,7 +99,7 @@
       </span>
     </a>
 
-    <a class="rms-kpi-card gst-kpi-btn text-decoration-none" href="<%= currentPath %>?status=IN_HOUSE">
+    <a class="rms-kpi-card gst-kpi-btn text-decoration-none<%= filters.status==='IN_HOUSE' ? ' is-active' : '' %>" href="<%= currentPath %>?status=IN_HOUSE">
       <div class="rms-kpi-meta">
         <span class="rms-kpi-label">Checked In</span>
         <strong class="rms-kpi-value"><%= kpiData.inHouseGuests %></strong>
@@ -109,7 +109,7 @@
       </span>
     </a>
 
-    <a class="rms-kpi-card gst-kpi-btn text-decoration-none" href="<%= currentPath %>?status=UPCOMING">
+    <a class="rms-kpi-card gst-kpi-btn text-decoration-none<%= filters.status==='UPCOMING' ? ' is-active' : '' %>" href="<%= currentPath %>?status=UPCOMING">
       <div class="rms-kpi-meta">
         <span class="rms-kpi-label">Upcoming</span>
         <strong class="rms-kpi-value"><%= kpiData.upcomingArrivals %></strong>
@@ -119,7 +119,7 @@
       </span>
     </a>
 
-    <a class="rms-kpi-card gst-kpi-btn text-decoration-none" href="<%= currentPath %>?verification=verified">
+    <a class="rms-kpi-card gst-kpi-btn text-decoration-none<%= filters.verification==='verified' ? ' is-active' : '' %>" href="<%= currentPath %>?verification=verified">
       <div class="rms-kpi-meta">
         <span class="rms-kpi-label">Verified ID</span>
         <strong class="rms-kpi-value"><%= kpiData.verifiedGuests %></strong>

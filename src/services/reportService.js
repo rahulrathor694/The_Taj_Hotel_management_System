@@ -1,4 +1,3 @@
-const ExcelJS = require("exceljs");
 const database = require("../config/database");
 const { query, queryOne } = database;
 const { ROOM_STATUSES, displayLabel } = require("../config/constants");
@@ -404,6 +403,7 @@ async function build(kind, start, end) {
 }
 
 async function toExcel(title, columns, rows) {
+  const ExcelJS = require("exceljs");
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(String(title).slice(0, 31));
   sheet.addRow(columns);

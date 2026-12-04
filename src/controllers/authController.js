@@ -77,21 +77,22 @@ async function loginPost(req, res, next) {
       return renderLoginError("Invalid email or password.");
     }
 
-    const site = await getSiteSettings();
+    const site = res.locals.site || await getSiteSettings();
     const cutoff = new Date(Date.now() - Number(site.lockout_minutes || 15) * 60 * 1000);
-    const attemptRow = await queryOne(
-      "SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ? AND created_at >= ?",
-      [email, cutoff]
-    );
+    const [attemptRow, user] = await Promise.all([
+      queryOne("SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ? AND created_at >= ?", [email, cutoff]),
+      queryOne("SELECT * FROM users WHERE LOWER(email) = ?", [email]),
+    ]);
     if (Number(attemptRow?.cnt || 0) >= site.login_max_attempts) {
       return renderLoginError(`Too many failed attempts. Try again in ${site.lockout_minutes} minutes.`);
     }
 
-    const user = await queryOne("SELECT * FROM users WHERE LOWER(email) = ?", [email]);
     const valid = user && user.is_active && (await verifyPassword(password, user.password));
     if (valid) {
-      await query("DELETE FROM login_attempts WHERE email = ?", [email]);
-      await query("UPDATE users SET last_login = NOW(6) WHERE id = ?", [user.id]);
+      await Promise.all([
+        query("DELETE FROM login_attempts WHERE email = ?", [email]),
+        query("UPDATE users SET last_login = NOW(6) WHERE id = ?", [user.id]),
+      ]);
       const pendingBooking = req.session.pendingBooking;
       await new Promise((resolve, reject) => req.session.regenerate((err) => err ? reject(err) : resolve()));
       req.session.userId = user.id;

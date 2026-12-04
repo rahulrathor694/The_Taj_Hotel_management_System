@@ -22,6 +22,16 @@ const VALID_SECTIONS = [
 ];
 
 const VALID_INTENTS = ["draft", "publish", "reset"];
+function postedFlag(value) { return Array.isArray(value) ? value[value.length - 1] : value; }
+const SECTION_ALIASES = {
+  general: { short_description: "about", checkin_time: "check_in_time", checkout_time: "check_out_time", currency_label: "currency_symbol" },
+  homepage: { hero_image_url: "hero_image", intro_heading: "intro_title", intro_body: "intro_body" },
+  about: { page_title: "title", story_body: "story_html" },
+  rooms: { page_title: "title", intro_body: "intro_html", inclusions_note: "policy_note" },
+  dining: { page_title: "title", intro_body: "intro_html", hours_note: "timings_note" },
+  banquets: { page_title: "title", intro_body: "intro_html" },
+  amenities: { page_title: "title", intro_body: "intro_html" },
+};
 
 const POLICY_SLUGS = [
   "booking",
@@ -281,7 +291,7 @@ async function dashboard(req, res, next) {
       });
     }
 
-    const [cmsBlocks, media, faqs, announcements, policies, revisions, siteSettings] = await Promise.all([
+    const [cmsBlocks, media, faqs, announcements, policies, revisions, siteSettings, legacyMedia, legacyFaqs] = await Promise.all([
       query("SELECT * FROM cms_blocks ORDER BY block_key ASC"),
       query("SELECT * FROM cms_media ORDER BY sort_order ASC, id DESC"),
       query("SELECT * FROM cms_faqs ORDER BY sort_order ASC, id ASC"),
@@ -295,6 +305,8 @@ async function dashboard(req, res, next) {
          LIMIT 50`
       ),
       getSiteSettings(),
+      query("SELECT id, title, section, image FROM gallery_images ORDER BY position, id"),
+      query("SELECT id, question, answer FROM faqs ORDER BY position, id"),
     ]);
 
     const blocks = {};
@@ -306,18 +318,40 @@ async function dashboard(req, res, next) {
       };
     }
 
+    const sections = {};
+    const sectionMeta = {};
+    const { DEFAULT_CMS } = require("../services/cmsService");
+    for (const key of VALID_SECTIONS) {
+      const block = blocks[key];
+      const saved = { ...(block?.published || {}), ...(block?.draft || {}) };
+      const fallback = { ...(DEFAULT_CMS[key] || {}) };
+      if (key === "general" || key === "contact") {
+        for (const field of Object.keys(fallback)) {
+          if (siteSettings[field] !== undefined) fallback[field] = siteSettings[field];
+        }
+      }
+      sections[key] = { ...fallback, ...saved };
+      for (const [editorKey, publicKey] of Object.entries(SECTION_ALIASES[key] || {})) {
+        if (!Object.hasOwn(saved, editorKey)) sections[key][editorKey] = sections[key][publicKey] ?? "";
+      }
+      sectionMeta[key] = { hasDraft: block?.status === "DRAFT", updatedAt: block?.updated_at || null };
+    }
+
     return res.render("manage/website", {
       title: "Website Management",
       activeTab,
       blocks,
       cmsBlocks,
-      media,
-      faqs,
-      announcements,
+      media: media.map((row) => ({ ...row, is_visible: row.is_published })),
+      faqs: faqs.map((row) => ({ ...row, is_visible: row.is_published })),
+      announcements: announcements.map((row) => ({ ...row, is_active: row.is_visible, start_date: row.starts_at, end_date: row.ends_at })),
       policies,
-      revisions,
+      revisions: revisions.map((row) => ({ ...row, section: row.entity_key, author_name: row.actor_name })),
       siteSettings,
-      sections: VALID_SECTIONS,
+      sections,
+      sectionMeta,
+      legacyMedia,
+      legacyFaqs,
       policySlugs: POLICY_SLUGS,
     });
   } catch (err) {
@@ -374,12 +408,15 @@ async function saveSection(req, res, next) {
     }
 
     const errors = [];
-    const payload = {};
+    const payload = { ...parseJsonSafe(existing?.published_json, {}), ...parseJsonSafe(existing?.draft_json, {}) };
     const ignoredKeys = new Set(["_csrf", "section", "intent", "note"]);
     for (const [key, val] of Object.entries(req.body || {})) {
       if (ignoredKeys.has(key)) continue;
       if (!/^[a-zA-Z0-9_]{1,64}$/.test(key)) continue;
-      payload[key] = sanitizeSectionValue(key, val, errors);
+      if (["__proto__", "prototype", "constructor"].includes(key)) continue;
+      payload[key] = sanitizeSectionValue(key, key.startsWith('show_') ? postedFlag(val) : val, errors);
+      const publicKey = SECTION_ALIASES[section]?.[key];
+      if (publicKey) payload[publicKey] = payload[key];
     }
 
     if (Object.prototype.hasOwnProperty.call(payload, "hotel_name") && !String(payload.hotel_name || "").trim()) {
@@ -460,6 +497,7 @@ async function saveSection(req, res, next) {
 
 async function manageMedia(req, res, next) {
   try {
+    if (req.body.is_visible !== undefined && req.body.is_published === undefined) req.body.is_published = postedFlag(req.body.is_visible);
     const action = String(req.body.action || (req.file ? "upload" : "")).trim().toLowerCase();
 
     if (action === "upload") {
@@ -588,6 +626,7 @@ async function manageMedia(req, res, next) {
 
 async function manageFaqs(req, res, next) {
   try {
+    if (req.body.is_visible !== undefined && req.body.is_published === undefined) req.body.is_published = postedFlag(req.body.is_visible);
     const action = String(req.body.action || "create").trim().toLowerCase();
 
     if (action === "create") {
@@ -823,6 +862,9 @@ async function managePolicies(req, res, next) {
 
 async function manageAnnouncements(req, res, next) {
   try {
+    if (req.body.is_active !== undefined && req.body.is_visible === undefined) req.body.is_visible = postedFlag(req.body.is_active);
+    if (req.body.start_date !== undefined && req.body.starts_at === undefined) req.body.starts_at = req.body.start_date;
+    if (req.body.end_date !== undefined && req.body.ends_at === undefined) req.body.ends_at = req.body.end_date;
     const action = String(req.body.action || "create").trim().toLowerCase();
 
     if (action === "create" || action === "update") {

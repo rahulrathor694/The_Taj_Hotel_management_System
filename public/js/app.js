@@ -1,4 +1,49 @@
 (() => {
+  let scrollLockFrame = 0;
+  const syncDialogScrollLock = () => {
+    const open = document.querySelector('dialog[open], .taj-modal:not([hidden]), .modal.show, .offcanvas.show, .rms-drawer.is-open');
+    document.documentElement.classList.toggle('has-open-dialog', Boolean(open));
+  };
+  new MutationObserver(() => {
+    if (!scrollLockFrame) scrollLockFrame = requestAnimationFrame(() => { scrollLockFrame = 0; syncDialogScrollLock(); });
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open', 'hidden', 'class'] });
+  syncDialogScrollLock();
+  const stopBackgroundScroll = (event) => {
+    if (document.documentElement.classList.contains('has-open-dialog') &&
+      !event.target.closest('dialog[open], .taj-modal, .modal.show, .offcanvas.show, .rms-drawer.is-open')) event.preventDefault();
+  };
+  document.addEventListener('wheel', stopBackgroundScroll, { passive: false });
+  document.addEventListener('touchmove', stopBackgroundScroll, { passive: false });
+  const queue = new URLSearchParams(location.search).get('queue');
+  if (['arrivals', 'departures'].includes(queue)) {
+    const target = [...document.querySelectorAll('.fd-queue-card')].find((card) => card.querySelector('h2')?.textContent.toLowerCase().includes(queue));
+    if (target) { target.classList.add('fd-queue-highlight'); target.scrollIntoView({ block: 'start' }); }
+  }
+  const reservePanel = document.querySelector('[data-reserve-panel]');
+  if (reservePanel) {
+    const sizeReservePanel = () => {
+      const top = Math.max(92, reservePanel.getBoundingClientRect().top);
+      reservePanel.style.setProperty('--reserve-panel-height', `${Math.max(280, innerHeight - top - 16)}px`);
+    };
+    window.addEventListener('resize', sizeReservePanel);
+    window.addEventListener('scroll', sizeReservePanel, { passive: true });
+    sizeReservePanel();
+  }
+  const checkoutActions = document.querySelector('[data-checkout-actions]');
+  if (checkoutActions) {
+    const reviewForm = checkoutActions.closest('form');
+    const main = reviewForm.closest('main');
+    const alignActions = () => {
+      const rect = main.getBoundingClientRect();
+      checkoutActions.style.setProperty('--checkout-left', `${Math.max(0, rect.left)}px`);
+      checkoutActions.style.setProperty('--checkout-right', `${Math.max(0, innerWidth - rect.right)}px`);
+      reviewForm.style.setProperty('--checkout-actions-height', `${checkoutActions.offsetHeight + 24}px`);
+    };
+    new ResizeObserver(alignActions).observe(main);
+    new ResizeObserver(alignActions).observe(checkoutActions);
+    window.addEventListener('resize', alignActions);
+    alignActions();
+  }
   document.querySelectorAll('form.search-bar[data-hotel-time-zone]').forEach((form) => {
     const checkIn = form.elements.check_in;
     const checkOut = form.elements.check_out;
@@ -313,6 +358,7 @@
     }
 
     const formToSubmit = activeForm;
+    formToSubmit.dispatchEvent(new Event('taj:confirmed-submit'));
     formToSubmit.dataset.confirmed = 'true';
     confirmBtn.disabled = true;
     confirmBtn.setAttribute('aria-busy', 'true');
@@ -352,10 +398,12 @@
   document.addEventListener('submit', (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
+    if (event.submitter?.dataset.confirm) form.dataset.confirm = event.submitter.dataset.confirm;
     if (!form.matches('form[data-confirm], form[data-confirm-kind]')) return;
     if (form.dataset.confirmed === 'true') return;
     if (!form.checkValidity()) return;
     event.preventDefault();
+    if (event.submitter?.name) setHiddenInput(form, event.submitter.name, event.submitter.value);
     openModalForForm(form);
   });
 })();
@@ -363,6 +411,7 @@
 document.querySelectorAll('form[method="post"], form[method="POST"]').forEach((form) => {
   form.addEventListener('submit', (event) => {
     if (event.defaultPrevented || !form.checkValidity()) return;
+    if (form.dataset.confirmed !== 'true' && (form.matches('[data-confirm], [data-confirm-kind]') || event.submitter?.dataset.confirm)) return;
     const submitter = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
     if (!submitter) return;
     if (submitter.getAttribute('aria-busy') === 'true') {
@@ -1772,7 +1821,7 @@ document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
   const taskKpiBar = document.querySelector('[data-task-kpi-bar]');
   const taskCards = Array.from(document.querySelectorAll('[data-task-kpi]'));
   const taskRows = Array.from(document.querySelectorAll('tr[data-task-row], [data-task-row]'));
-  if (taskCards.length && taskRows.length && !taskKpiBar?.dataset.kpiWired) {
+  if (taskCards.length && !taskKpiBar?.dataset.kpiWired) {
     if (taskKpiBar) taskKpiBar.dataset.kpiWired = '1';
     const emptyRow = document.querySelector('[data-task-empty-filter]');
     const clearBtn = document.querySelector('[data-task-clear-kpi]');
@@ -2341,6 +2390,7 @@ document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
     form.addEventListener('input', markDirty);
     form.addEventListener('change', markDirty);
     form.addEventListener('submit', clearDirty);
+    form.addEventListener('taj:confirmed-submit', clearDirty);
     form.addEventListener('reset', clearDirty);
   });
 

@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["icn1"],
   "functions": {
     "api/index.js": {
       "includeFiles": "{src/views/**,public/**}"
@@ -7,6 +8,9 @@
   },
   "rewrites": [
     { "source": "/", "destination": "/api/index.js" },
-    { "source": "/((?!css/|js/|img/|uploads/).*)", "destination": "/api/index.js" }
+    { "source": "/((?!css/|js/|img/|uploads/|fonts/).*)", "destination": "/api/index.js" }
+  ],
+  "headers": [
+    { "source": "/fonts/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ]
 }

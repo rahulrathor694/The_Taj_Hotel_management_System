@@ -56,8 +56,17 @@ async function injectLocals(req, res, next) {
     const messages = req.session && Array.isArray(req.session.messages) ? req.session.messages : [];
     if (req.session) req.session.messages = [];
 
-    const site = await getSiteSettings();
     const user = req.user || null;
+    const isCmsPreview = req.query?.preview === "1" && user?.role === "ADMIN";
+    // These reads are independent. Keep permission/session checks fresh while
+    // avoiding an extra database round trip for each shared page component.
+    const [site, unreadRow, announcements] = await Promise.all([
+      getSiteSettings(),
+      user && database.isDatabaseAvailable
+        ? queryOne("SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0", [user.id])
+        : Promise.resolve(null),
+      getActiveAnnouncements({ preview: isCmsPreview }),
+    ]);
 
     const can = {};
     for (const p of STAFF_PERMISSIONS) {
@@ -70,8 +79,7 @@ async function injectLocals(req, res, next) {
 
     let unread = 0;
     if (user && database.isDatabaseAvailable) {
-      const row = await queryOne("SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0", [user.id]);
-      unread = Number(row?.cnt || 0);
+      unread = Number(unreadRow?.cnt || 0);
     } else if (user) {
       unread = DEMO_NOTIFICATIONS.filter((n) => Number(n.user_id) === Number(user.id) && !n.is_read).length;
     }
@@ -84,13 +92,12 @@ async function injectLocals(req, res, next) {
 
     res.locals.site = site;
     res.locals.user = user;
-    const isCmsPreview = req.query?.preview === "1" && user?.role === "ADMIN";
     let cms = DEFAULT_CMS;
     let cmsAnnouncements = [];
     try {
       [cms, cmsAnnouncements] = await Promise.all([
         getCmsBundle({ preview: isCmsPreview }),
-        getActiveAnnouncements({ preview: isCmsPreview }),
+        Promise.resolve(announcements),
       ]);
     } catch {
       cms = DEFAULT_CMS;

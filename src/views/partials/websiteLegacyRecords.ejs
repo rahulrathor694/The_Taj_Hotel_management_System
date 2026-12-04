@@ -1,0 +1,9 @@
+<% for (const [tab, title, records, kind] of [['media','Public gallery',galleryRecords,'gallery'],['faqs','Public FAQs',faqRecords,'faqs']]) { if (!records.length) continue; %>
+<template data-wm-public-records="wm-panel-<%= tab %>">
+  <section class="card mt-3"><div class="card-body"><h3 class="h5"><%= title %></h3>
+    <div class="table-responsive"><table class="table align-middle wm-content-table"><thead><tr><th>Record</th><th>Current data</th><th>Actions</th></tr></thead><tbody>
+      <% for (const record of records) { %><tr><td><%= record.title || record.question %></td><td><div class="wm-value"><%= record.answer || record.section || record.image || '' %></div></td><td><a class="btn btn-sm btn-outline-dark" href="/panel/data/<%= kind %>/<%= record.id %>/">Edit / Change</a></td></tr><% } %>
+    </tbody></table></div>
+  </div></section>
+</template>
+<% } %>

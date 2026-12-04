@@ -138,6 +138,31 @@ describe("PostgreSQL-backed hotel integration", { concurrency: false }, () => {
     assert.equal(Number(attempts.cnt), 5);
   });
 
+  it("loads saved website content and preserves other settings during row edits and visibility changes", async () => {
+    const browser = await signIn(admin);
+    const page = await browser.get('/panel/website/').expect(200);
+    const token = csrfFrom(page);
+    const original = await db.queryOne("SELECT * FROM cms_blocks WHERE block_key = 'general'");
+    const payload = { ...JSON.parse(original?.published_json || '{}'), hotel_name: 'Integration Hotel', tagline: 'Saved website tagline', layout_option: 'preserve-me' };
+    await db.query("INSERT IGNORE INTO cms_blocks (block_key, published_json, draft_json, status) VALUES ('general', ?, ?, 'PUBLISHED')", [JSON.stringify(payload), JSON.stringify(payload)]);
+    await db.query("UPDATE cms_blocks SET published_json = ?, draft_json = ? WHERE block_key = 'general'", [JSON.stringify(payload), JSON.stringify(payload)]);
+    const savedPage = await browser.get('/panel/website/').expect(200);
+    assert.match(savedPage.text, /value="Saved website tagline"/);
+    await browser.post('/panel/website/save/').type('form').send({ _csrf: token, section: 'general', intent: 'publish', tagline: 'Edited website tagline' }).expect(302);
+    const edited = JSON.parse((await db.queryOne("SELECT published_json FROM cms_blocks WHERE block_key = 'general'")).published_json);
+    assert.equal(edited.tagline, 'Edited website tagline');
+    assert.equal(edited.hotel_name, payload.hotel_name);
+    assert.equal(edited.layout_option, 'preserve-me');
+    await browser.post('/panel/website/faqs/save/').type('form').send({ _csrf: token, question: 'CMS visibility regression?', answer: 'Saved actual content.', is_visible: '0' }).expect(302);
+    const faq = await db.queryOne("SELECT * FROM cms_faqs WHERE question = 'CMS visibility regression?'");
+    assert.equal(Number(faq.is_published), 0);
+    await browser.post('/panel/website/faqs/save/').type('form').send(`_csrf=${token}&id=${faq.id}&is_visible=0&is_visible=1`).expect(302);
+    assert.equal(Number((await db.queryOne('SELECT is_published FROM cms_faqs WHERE id = ?', [faq.id])).is_published), 1);
+    await browser.post('/panel/website/policies/').type('form').send({ _csrf: token, slug: 'booking', title: 'Booking terms', body: 'All charges are payable at reception.', intent: 'draft' }).expect(302);
+    const policies = await browser.get('/panel/website/?tab=policies').expect(200);
+    assert.match(policies.text, /value="Booking terms"/);
+  });
+
   it("renders the public, administration and department navigation routes with real records", async () => {
     for (const route of ["/rooms/", `/rooms/${roomType.id}/`, "/search/", "/about/", "/compare/", "/dining/", "/banquets/", "/facilities/", "/gallery/", "/contact/", "/reviews/", "/faq/"]) {
       await request(app).get(route).expect(200);
@@ -275,6 +300,16 @@ describe("PostgreSQL-backed hotel integration", { concurrency: false }, () => {
     await taskService.updateTask(task.id, "INSPECTED", admin, "Room inspected and released.");
     assert.equal((await db.queryOne("SELECT status FROM rooms WHERE id = ?", [room.id])).status, "AVAILABLE");
     assert.ok(await db.queryOne("SELECT id FROM invoices WHERE booking_id = ?", [booking.id]));
+  });
+
+  it("does not restore legacy grants when an assigned role has no permissions", async () => {
+    const restricted = await addUser('empty-role@example.invalid', 'STAFF', 'HOUSEKEEPING');
+    restricted.staffProfile.permissions = ['manage_payments'];
+    const role = await db.query("INSERT INTO roles (name) VALUES ('QA_EMPTY_ROLE')");
+    await db.query('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [restricted.id, role.insertId]);
+    await loadGrants(restricted);
+    assert.deepEqual(restricted.grants, []);
+    assert.equal(can(restricted, 'payments.record'), false);
   });
 
   it("denies other employees' tasks and honors permission changes without redeployment", async () => {

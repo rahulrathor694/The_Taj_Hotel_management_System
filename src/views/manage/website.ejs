@@ -183,7 +183,7 @@
   </header>
 
   <div data-tabs data-pms-tabs>
-    <div class="nav nav-tabs flex-nowrap overflow-auto mb-3" role="tablist" aria-label="Website management sections">
+    <div class="nav nav-tabs flex-nowrap mb-3 wm-section-tabs" role="tablist" aria-label="Website management sections">
       <% for (const [key, label] of tabs) { %>
         <button
           type="button"
@@ -259,58 +259,7 @@
       </section>
     <% } %>
 
-    <% const policyValues = sec('policies'); const policyMeta = meta('policies'); %>
-    <section data-tab-panel id="wm-panel-policies" <%= currentTab !== 'policies' ? 'hidden' : '' %> class="card mb-3">
-      <div class="card-body">
-        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
-          <div>
-            <h2 class="h5 mb-1">Policies &amp; Legal</h2>
-            <p class="text-muted small mb-0">Guest terms, privacy, cancellation rules, and cash-only payment notice.</p>
-          </div>
-          <span class="badge <%= policyMeta.hasDraft ? 'text-bg-warning' : 'text-bg-success' %>"><%= policyMeta.hasDraft ? 'Unpublished Draft' : 'Published' %></span>
-        </div>
-
-        <div class="alert alert-light border small mb-3" role="note">
-          <strong>Cash-Only Settlement Policy:</strong> THE TAJ accepts <strong>Cash / Pay at Hotel</strong> only. Ensure this notice remains accurate across booking and check-in disclosures.
-        </div>
-
-        <form method="post" action="/panel/website/save/" data-unsaved-watch>
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <input type="hidden" name="section" value="policies">
-          <div class="row g-3">
-            <div class="col-12 col-md-4">
-              <label class="form-label small fw-semibold" for="wm-policies-effective_date">Effective Date</label>
-              <input class="form-control form-control-sm" id="wm-policies-effective_date" type="date" name="effective_date" value="<%= policyValues.effective_date || '' %>">
-            </div>
-            <div class="col-12 col-md-8">
-              <label class="form-label small fw-semibold" for="wm-policies-cash_only_notice">Cash-Only Payment Notice</label>
-              <input class="form-control form-control-sm" id="wm-policies-cash_only_notice" type="text" name="cash_only_notice" value="<%= policyValues.cash_only_notice || 'All reservations and on-property charges are settled in Cash / Pay at Hotel.' %>">
-            </div>
-            <div class="col-12">
-              <label class="form-label small fw-semibold" for="wm-policies-cancellation_policy">Cancellation Policy</label>
-              <textarea class="form-control form-control-sm" id="wm-policies-cancellation_policy" name="cancellation_policy" rows="3"><%= policyValues.cancellation_policy || '' %></textarea>
-            </div>
-            <div class="col-12">
-              <label class="form-label small fw-semibold" for="wm-policies-checkin_checkout_policy">Check-in &amp; Check-out Policy</label>
-              <textarea class="form-control form-control-sm" id="wm-policies-checkin_checkout_policy" name="checkin_checkout_policy" rows="3"><%= policyValues.checkin_checkout_policy || '' %></textarea>
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label small fw-semibold" for="wm-policies-privacy_policy">Privacy Policy</label>
-              <textarea class="form-control form-control-sm" id="wm-policies-privacy_policy" name="privacy_policy" rows="4"><%= policyValues.privacy_policy || '' %></textarea>
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label small fw-semibold" for="wm-policies-terms_conditions">Terms &amp; Conditions</label>
-              <textarea class="form-control form-control-sm" id="wm-policies-terms_conditions" name="terms_conditions" rows="4"><%= policyValues.terms_conditions || '' %></textarea>
-            </div>
-          </div>
-          <div class="d-flex flex-wrap gap-2 align-items-center mt-3 pt-3 border-top">
-            <button type="submit" name="intent" value="draft" class="btn btn-outline-dark btn-sm">Save Draft</button>
-            <button type="submit" name="intent" value="publish" class="btn btn-primary btn-sm">Publish</button>
-            <button type="submit" name="intent" value="reset" class="btn btn-outline-secondary btn-sm">Reset Draft</button>
-          </div>
-        </form>
-      </div>
-    </section>
+    <%- include('../partials/websitePolicies', { currentTab, policyRows: typeof policies !== 'undefined' ? policies : [] }) %>
 
     <section data-tab-panel id="wm-panel-media" <%= currentTab !== 'media' ? 'hidden' : '' %> class="card mb-3">
       <div class="card-body">
@@ -659,4 +608,6 @@
   </div>
 </section>
 
+<%- include('../partials/websiteLegacyRecords', { galleryRecords: typeof legacyMedia !== 'undefined' ? legacyMedia : [], faqRecords: typeof legacyFaqs !== 'undefined' ? legacyFaqs : [] }) %>
+<script src="/js/website-management.js" defer></script>
 <%- include('../layouts/bottom') %>

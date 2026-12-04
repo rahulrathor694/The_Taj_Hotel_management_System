@@ -3,11 +3,15 @@ const { CODES, LEGACY } = require("../config/permissions");
 
 async function loadGrants(user) {
   if (user.role !== "STAFF") return;
-  const roles = await query("SELECT role_id FROM user_roles WHERE user_id = ?", [user.id]);
-  const grants = roles.length ? await query(`SELECT rp.permission_code AS code, rp.scope, rp.delegable
-    FROM role_permissions rp JOIN user_roles ur ON rp.role_id = ur.role_id WHERE ur.user_id = ?`, [user.id]) :
+  // A left join preserves assigned roles with zero permissions: they must not
+  // fall back to the older, potentially broader staff permission list.
+  const [roles, overrides] = await Promise.all([
+    query(`SELECT ur.role_id, rp.permission_code AS code, rp.scope, rp.delegable
+      FROM user_roles ur LEFT JOIN role_permissions rp ON rp.role_id = ur.role_id WHERE ur.user_id = ?`, [user.id]),
+    query("SELECT permission_code AS code, scope, allowed FROM user_permission_overrides WHERE user_id = ?", [user.id]),
+  ]);
+  const grants = roles.length ? roles.filter((p) => p.code) :
     (user.staffProfile?.permissions || []).flatMap((p) => (LEGACY[p] || []).map((code) => ({ code, scope: /^(housekeeping|maintenance)\./.test(code) ? "assigned" : "hotel", delegable: 0 })));
-  const overrides = await query("SELECT permission_code AS code, scope, allowed FROM user_permission_overrides WHERE user_id = ?", [user.id]);
   const denied = new Set(overrides.filter((p) => !p.allowed).map((p) => p.code));
   user.grants = grants.concat(overrides.filter((p) => p.allowed)).filter((p) => CODES.includes(p.code) && !denied.has(p.code));
 }

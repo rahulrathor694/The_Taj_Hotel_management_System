@@ -1,9 +1,9 @@
-const PDFDocument = require("pdfkit");
 
 const NAVY = "#0b1f3a";
 const GOLD = "#c9a14a";
 
 function renderPdfBuffer(buildFn, options = {}) {
+  const PDFDocument = require("pdfkit");
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 36, ...options });
     const chunks = [];

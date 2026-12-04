@@ -7,7 +7,7 @@
 <% } %>
 <div class="card form-card"><div class="card-body">
 <% const hasFileField = fields.some((f) => f.type === 'file'); %>
-<form method="post"<% if (hasFileField) { %> enctype="multipart/form-data"<% } %> novalidate>
+<form method="post"<% if (hasFileField) { %> enctype="multipart/form-data"<% } %><% if (currentPath.startsWith('/panel/data/')) { %> data-confirm="Save these changes?"<% } %> novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <% if (nonFieldErrors && nonFieldErrors.length) { %>
     <div class="alert alert-danger"><% for (const err of nonFieldErrors) { %><div><%= err %></div><% } %></div>
