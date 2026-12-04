@@ -69,6 +69,7 @@ function getPool() {
           connectionString: env.databaseUrl,
           ssl: /localhost|127\.0\.0\.1/.test(env.databaseUrl) ? false : { rejectUnauthorized: true },
           max: 10,
+          connectionTimeoutMillis: 3000,
         }
       : {
           host: env.db.host,
@@ -78,6 +79,7 @@ function getPool() {
           database: env.db.database,
           ssl: env.db.host === "localhost" ? false : { rejectUnauthorized: true },
           max: 10,
+          connectionTimeoutMillis: 3000,
         };
     pool = new Pool(poolConfig);
   } else {

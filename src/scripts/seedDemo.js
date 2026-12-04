@@ -173,12 +173,21 @@ async function seedDemo() {
             conn
           );
         }
-        const imgRel = copyAssetToUploads("rooms", `${key}.jpg`);
-        await query(
-          "INSERT INTO room_images (room_type_id, image, caption, position) VALUES (?, ?, 'Bedroom', 1)",
-          [rt.id, imgRel],
-          conn
-        );
+        const imgSpecs = [
+          [`${key}.jpg`, "Bedroom", 1],
+          [`${key}-twin.jpg`, "Adjoining Twin Bedroom", 2],
+          [`${key}-bath.jpg`, "Sandstone Bathroom", 3],
+        ];
+        for (const [assetFile, caption, pos] of imgSpecs) {
+          if (fs.existsSync(path.join(env.publicDir, "img", assetFile))) {
+            const imgRel = copyAssetToUploads("rooms", assetFile);
+            await query(
+              "INSERT INTO room_images (room_type_id, image, caption, position) VALUES (?, ?, ?, ?)",
+              [rt.id, imgRel, caption, pos],
+              conn
+            );
+          }
+        }
       }
       for (let n = 1; n <= 4; n += 1) {
         const number = `${floor}0${n}`;
@@ -197,13 +206,15 @@ async function seedDemo() {
     if (galleryCount.cnt === 0) {
       const galleryItems = [
         ["BANNER", "THE TAJ at dusk", "", "banner-titled.jpg"],
-        ["DINING", "Jharokha Restaurant", "North and South Indian cuisine, 7 AM to 11 PM.", "dining-photo.jpg"],
-        ["BANQUET", "Mandap Banquet Hall", "Weddings and conferences for up to 300 guests.", "banquet-photo.jpg"],
+        ["DINING", "The Verandah Restaurant", "North and South Indian cuisine beneath carved arches, 7 AM to 11 PM.", "dining-photo.jpg"],
+        ["DINING", "Lakeside Candlelit Dining", "Intimate lakeside terrace dining at twilight.", "lakeside-dining.jpg"],
+        ["BANQUET", "Grand Darbar Banquet Hall", "Weddings and conferences for up to 300 guests.", "banquet-photo.jpg"],
+        ["BANQUET", "Royal Wedding & Event Lawn", "Outdoor palace celebration lawn for weddings and galas.", "wedding-lawn.jpg"],
         ["FACILITY", "Swimming pool", "Open 6 AM to 8 PM.", "pool-photo.jpg"],
         ["FACILITY", "Fitness centre", "Open 24 hours for staying guests.", "gym-photo.jpg"],
-        ["FACILITY", "Parking", "Free on-site parking.", "parking-photo.jpg"],
-        ["GALLERY", "The courtyard palace", "Artist's impression.", "courtyard-photo.jpg"],
-        ["GALLERY", "Lakeside view", "Artist's impression.", "banner-titled.jpg"],
+        ["FACILITY", "Valet & Parking", "Covered arrival porch with 24/7 valet service.", "parking-photo.jpg"],
+        ["GALLERY", "The courtyard palace", "Golden sandstone courtyard and lotus fountain.", "courtyard-photo.jpg"],
+        ["GALLERY", "Palace Facade at Dusk", "Evening architectural illumination.", "palace-dusk.jpg"],
       ];
       for (let i = 0; i < galleryItems.length; i += 1) {
         const [section, title, text, filename] = galleryItems[i];

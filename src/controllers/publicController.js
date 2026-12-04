@@ -5,7 +5,7 @@ const { getSiteSettings } = require("../services/siteService");
 const rules = require("../services/rulesService");
 const { buildSearchFormData } = require("../utils/formHelpers");
 const { parsePositiveInt } = require("../utils/validators");
-const { DEMO_ROOM_TYPES, DEMO_GALLERY, DEMO_REVIEWS, DEMO_OFFERS, DEMO_FAQS } = require("../config/demoData");
+const { DEMO_ROOM_TYPES, DEMO_ROOMS, DEMO_GALLERY, DEMO_REVIEWS, DEMO_OFFERS, DEMO_FAQS } = require("../config/demoData");
 
 const SECTIONS = {
   dining: { title: "Restaurant & Dining", codes: ["DINING"] },
@@ -14,7 +14,7 @@ const SECTIONS = {
   gallery: { title: "Gallery", codes: ["GALLERY", "DINING", "BANQUET", "FACILITY"] },
 };
 
-const imagePath = (value) => (typeof value === "string" ? { path: value } : value || null);
+const imagePath = (value) => (typeof value === "string" ? { image: value } : value || null);
 
 async function attachRoomTypeCovers(roomTypes) {
   if (!roomTypes.length) return [];

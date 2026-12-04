@@ -1,6 +1,8 @@
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
 const { ROLE_HOME } = require("../config/constants");
 const env = require("../config/env");
+const { DEMO_NOTIFICATIONS, DEMO_PASSWORD, DEMO_USERS } = require("../config/demoData");
 const { audit } = require("../services/auditService");
 const { getSiteSettings } = require("../services/siteService");
 const { sendMail } = require("../services/mailService");
@@ -50,13 +52,29 @@ async function loginPost(req, res, next) {
       return res.render("account/login", { title: "Sign in", fields, nextUrl });
     }
 
+    if (!database.isDatabaseAvailable) {
+      const reg = req.session?.registeredDemoUser;
+      const pool = reg ? [...DEMO_USERS, reg] : DEMO_USERS;
+      const demoUser = pool.find((u) => u.email.toLowerCase() === email && u.is_active);
+      const validDemo =
+        demoUser &&
+        (demoUser.password ? await verifyPassword(password, demoUser.password) : password === DEMO_PASSWORD);
+      if (validDemo) {
+        req.session.userId = demoUser.id;
+        const nextTarget = safeNextUrl(req.query.next);
+        return res.redirect(nextTarget || ROLE_HOME[demoUser.role] || "/");
+      }
+      req.flash("error", "Demo mode: sign in with a demo account (password Taj@Demo2026) or configure DATABASE_URL.");
+      return res.render("account/login", { title: "Sign in", fields });
+    }
+
     const site = await getSiteSettings();
     const cutoff = new Date(Date.now() - Number(site.lockout_minutes || 15) * 60 * 1000);
     const attemptRow = await queryOne(
       "SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ? AND created_at >= ?",
       [email, cutoff]
     );
-    if (Number(attemptRow.cnt) >= site.login_max_attempts) {
+    if (Number(attemptRow?.cnt || 0) >= site.login_max_attempts) {
       req.flash("error", `Too many failed attempts. Try again in ${site.lockout_minutes} minutes.`);
       return res.render("account/login", { title: "Sign in", fields, nextUrl });
     }
@@ -123,7 +141,9 @@ async function registerPost(req, res, next) {
     if (!isEmail(email)) {
       errors.email = ["Enter a valid email address."];
     } else {
-      const existing = await queryOne("SELECT id FROM users WHERE LOWER(email) = ?", [email]);
+      const existing = database.isDatabaseAvailable
+        ? await queryOne("SELECT id FROM users WHERE LOWER(email) = ?", [email])
+        : DEMO_USERS.find((u) => u.email.toLowerCase() === email);
       if (existing) errors.email = ["An account with this email already exists."];
     }
 
@@ -154,6 +174,27 @@ async function registerPost(req, res, next) {
     }
 
     const passwordHash = await hashPassword(password);
+
+    if (!database.isDatabaseAvailable) {
+      const nextId = DEMO_USERS.reduce((max, u) => Math.max(max, Number(u.id) || 0), 9000) + 1;
+      const newUser = {
+        id: nextId,
+        email,
+        password: passwordHash,
+        full_name: fullName,
+        mobile,
+        role: "CUSTOMER",
+        is_active: 1,
+        avatar_url: "",
+        animation_url: "",
+        animation_preset: "aurora-gold",
+      };
+      DEMO_USERS.push(newUser);
+      if (req.session) req.session.registeredDemoUser = newUser;
+      req.flash("success", "Account created (Demo mode). Please sign in.");
+      return res.redirect("/login/");
+    }
+
     const isActive = env.emailVerification ? 0 : 1;
 
     const user = await withTransaction(async (conn) => {
@@ -242,7 +283,10 @@ async function changePasswordPost(req, res, next) {
     const new2 = String(req.body.new_password2 || "");
     const errors = {};
 
-    if (!(await verifyPassword(oldPwd, req.user.password))) {
+    const validOld = req.user.password
+      ? await verifyPassword(oldPwd, req.user.password)
+      : !database.isDatabaseAvailable && oldPwd === DEMO_PASSWORD;
+    if (!validOld) {
       errors.old_password = ["Your current password was entered incorrectly."];
     }
     const pwdErrors = validatePasswordStrength(new1, {
@@ -275,10 +319,21 @@ async function changePasswordPost(req, res, next) {
 
 async function notifications(req, res, next) {
   try {
-    const items = await query("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50", [
-      req.user.id,
-    ]);
-    await query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0", [req.user.id]);
+    let items;
+    if (!database.isDatabaseAvailable) {
+      items = DEMO_NOTIFICATIONS.filter((n) => Number(n.user_id) === Number(req.user.id))
+        .slice()
+        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
+        .slice(0, 50);
+      for (const n of DEMO_NOTIFICATIONS) {
+        if (Number(n.user_id) === Number(req.user.id)) n.is_read = 1;
+      }
+    } else {
+      items = await query("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50", [
+        req.user.id,
+      ]);
+      await query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0", [req.user.id]);
+    }
     res.locals.unread = 0;
     res.render("shared/notifications", { title: "Notifications", items });
   } catch (err) {
@@ -294,7 +349,9 @@ function passwordResetGet(req, res) {
 async function passwordResetPost(req, res, next) {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
-    const user = await queryOne("SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1", [email]);
+    const user = !database.isDatabaseAvailable
+      ? DEMO_USERS.find((u) => u.email.toLowerCase() === email && u.is_active !== 0) || null
+      : await queryOne("SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1", [email]);
     if (user) {
       const token = createActionToken(user, "reset", 60);
       const link = `${env.appUrl}/reset/${encodeURIComponent(token)}/`;
@@ -320,7 +377,9 @@ async function passwordResetConfirmGet(req, res, next) {
     const data = verifyActionToken(req.params.token, "reset");
     let validlink = false;
     if (data) {
-      const user = await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id]);
+      const user = !database.isDatabaseAvailable
+        ? DEMO_USERS.find((u) => Number(u.id) === Number(data.id) && u.is_active !== 0) || null
+        : await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id]);
       validlink = Boolean(user && String(user.password || "").slice(-12) === data.h);
     }
     const fields = normalizeFields([
@@ -336,7 +395,11 @@ async function passwordResetConfirmGet(req, res, next) {
 async function passwordResetConfirmPost(req, res, next) {
   try {
     const data = verifyActionToken(req.params.token, "reset");
-    const user = data ? await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id]) : null;
+    const user = data
+      ? !database.isDatabaseAvailable
+        ? DEMO_USERS.find((u) => Number(u.id) === Number(data.id) && u.is_active !== 0) || null
+        : await queryOne("SELECT * FROM users WHERE id = ? AND is_active = 1", [data.id])
+      : null;
     const validlink = Boolean(user && String(user.password || "").slice(-12) === data.h);
     if (!validlink) {
       return res.render("registration/reset_confirm", { title: "Choose a new password", validlink: false, fields: [] });
@@ -362,7 +425,11 @@ async function passwordResetConfirmPost(req, res, next) {
     }
 
     const hash = await hashPassword(new1);
-    await query("UPDATE users SET password = ? WHERE id = ?", [hash, user.id]);
+    if (!database.isDatabaseAvailable) {
+      user.password = hash;
+    } else {
+      await query("UPDATE users SET password = ? WHERE id = ?", [hash, user.id]);
+    }
     await audit(req, "Reset password", user);
     return res.redirect("/reset/complete/");
   } catch (err) {
@@ -397,13 +464,30 @@ async function profileMotionPost(req, res, next) {
     const avatarUrl = String(req.body.avatar_url || "").trim().slice(0, 500);
     const animationUrl = String(req.body.animation_url || "").trim().slice(0, 500);
 
-    await query("UPDATE users SET avatar_url = ?, animation_url = ? WHERE id = ?", [
-      avatarUrl,
-      animationUrl,
-      req.user.id,
-    ]);
+    if (!database.isDatabaseAvailable) {
+      const target = DEMO_USERS.find((u) => u.id === req.user.id);
+      if (target) {
+        target.avatar_url = avatarUrl;
+        target.animation_url = animationUrl;
+        target.animation_preset = validPreset;
+      }
+      if (req.session) {
+        req.session.demoProfilePatch = {
+          ...(req.session.demoProfilePatch || {}),
+          avatar_url: avatarUrl,
+          animation_url: animationUrl,
+          animation_preset: validPreset,
+        };
+      }
+    } else {
+      await query("UPDATE users SET avatar_url = ?, animation_url = ? WHERE id = ?", [
+        avatarUrl,
+        animationUrl,
+        req.user.id,
+      ]);
+      await audit(req, `Updated profile appearance (${validPreset})`);
+    }
     req.flash("success", "Profile appearance settings saved.");
-    await audit(req, `Updated profile appearance (${validPreset})`);
     return res.redirect("/profile/motion/");
   } catch (err) {
     return next(err);

@@ -1,4 +1,5 @@
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
 const {
   GALLERY_SECTIONS,
   ROOM_STATUSES,
@@ -8,9 +9,29 @@ const {
   TASK_STATUSES,
   displayLabel,
 } = require("../config/constants");
+const {
+  DEMO_AMENITIES,
+  DEMO_EXPENSE_CATEGORIES,
+  DEMO_INVENTORY,
+  DEMO_ROOM_TYPES,
+  DEMO_ROOMS,
+  DEMO_SUPPLIERS,
+  DEMO_USERS,
+} = require("../config/demoData");
 const { cleanMobile } = require("../utils/validators");
 
 async function loadCrudLookups() {
+  if (!database.isDatabaseAvailable) {
+    return {
+      roomTypes: DEMO_ROOM_TYPES.map(({ id, name }) => ({ id, name })),
+      amenities: DEMO_AMENITIES,
+      rooms: DEMO_ROOMS.map(({ id, number }) => ({ id, number })),
+      staffUsers: DEMO_USERS.filter((u) => u.role === "STAFF").map(({ id, full_name }) => ({ id, full_name })),
+      suppliers: DEMO_SUPPLIERS.map(({ id, name }) => ({ id, name })),
+      inventoryItems: DEMO_INVENTORY.map(({ id, name, quantity }) => ({ id, name, quantity })),
+      expenseCategories: DEMO_EXPENSE_CATEGORIES,
+    };
+  }
   const [roomTypes, amenities, rooms, staffUsers, suppliers, inventoryItems, expenseCategories] = await Promise.all([
     query("SELECT id, name FROM room_types ORDER BY price"),
     query("SELECT id, name FROM amenities ORDER BY name"),

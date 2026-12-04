@@ -1,11 +1,29 @@
-const { query, queryOne } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne } = database;
 const bookingService = require("../services/bookingService");
 const rules = require("../services/rulesService");
 const { buildSearchFormData } = require("../utils/formHelpers");
 const { parsePositiveInt } = require("../utils/validators");
+const {
+  DEMO_BOOKINGS,
+  DEMO_ROOM_TYPES,
+  applyDemoBookingAction,
+  createDemoBooking,
+} = require("../config/demoData");
 
 async function roomTypes(req, res, next) {
   try {
+    if (!database.isDatabaseAvailable) {
+      const demoTypes = DEMO_ROOM_TYPES.filter((t) => t.is_active !== 0).map((t) => ({
+        id: t.id,
+        name: t.name,
+        description: t.description,
+        price: t.price,
+        capacity: t.capacity,
+        amenities: t.amenities || [],
+      }));
+      return res.json(demoTypes);
+    }
     const types = await query("SELECT id, name, description, price, capacity FROM room_types WHERE is_active = 1 ORDER BY price");
     const ids = types.map((t) => t.id);
     const amMap = new Map();
@@ -29,7 +47,9 @@ async function roomTypes(req, res, next) {
 
 async function availability(req, res, next) {
   try {
-    const allRoomTypes = await query("SELECT * FROM room_types WHERE is_active = 1 ORDER BY price");
+    const allRoomTypes = !database.isDatabaseAvailable
+      ? DEMO_ROOM_TYPES.filter((t) => t.is_active !== 0)
+      : await query("SELECT * FROM room_types WHERE is_active = 1 ORDER BY price");
     const form = buildSearchFormData({ ...req.query, check_in: req.query.check_in || "", check_out: req.query.check_out || "" }, allRoomTypes);
     if (!req.query.check_in || !req.query.check_out) {
       return res.status(400).json({ check_in: ["Required"], check_out: ["Required"] });
@@ -83,6 +103,10 @@ async function myBookingsGet(req, res, next) {
     if (!req.user || req.user.role !== "CUSTOMER") {
       return res.status(403).json({ detail: "Authentication credentials were not provided." });
     }
+    if (!database.isDatabaseAvailable) {
+      const rows = DEMO_BOOKINGS.filter((b) => Number(b.customer_id) === Number(req.user.id));
+      return res.json(rows.map((r) => serializeBooking(r, r.room_number)));
+    }
     const rows = await query(
       `SELECT b.*, r.number AS room_number
        FROM bookings b JOIN rooms r ON b.room_id = r.id
@@ -110,6 +134,17 @@ async function myBookingsPost(req, res, next) {
       return res.status(400).json({ detail: "Invalid booking parameters." });
     }
     try {
+      if (!database.isDatabaseAvailable) {
+        const obj = await createDemoBooking({
+          customer: req.user,
+          roomId,
+          checkIn,
+          checkOut,
+          guests,
+          offerCode,
+        });
+        return res.status(201).json(serializeBooking(obj, obj.room_number));
+      }
       const obj = await bookingService.createBooking({
         customer: req.user,
         roomId,
@@ -140,6 +175,17 @@ async function cancelBooking(req, res, next) {
     }
     const pk = parsePositiveInt(req.params.pk);
     if (!pk) return res.status(404).json({ detail: "Not found." });
+    if (!database.isDatabaseAvailable) {
+      const existing = DEMO_BOOKINGS.find(
+        (b) => Number(b.id) === Number(pk) && Number(b.customer_id) === Number(req.user.id)
+      );
+      if (!existing) return res.status(404).json({ detail: "Not found." });
+      if (!["PENDING", "CONFIRMED"].includes(existing.status)) {
+        return res.status(409).json({ detail: "This booking can no longer be cancelled." });
+      }
+      const updated = applyDemoBookingAction(existing, "cancel", req.user);
+      return res.json(serializeBooking(updated, existing.room_number));
+    }
     const existing = await queryOne(
       "SELECT b.*, r.number AS room_number FROM bookings b JOIN rooms r ON b.room_id = r.id WHERE b.id = ? AND b.customer_id = ?",
       [pk, req.user.id]

@@ -24,6 +24,24 @@ function getSupabaseAdmin() {
   return adminClient;
 }
 
+let bucketEnsured = false;
+
+async function ensureStorageBucket() {
+  const client = getSupabaseAdmin();
+  if (!client || !env.supabase.bucket) return false;
+  if (bucketEnsured) return true;
+  try {
+    const { data } = await client.storage.listBuckets();
+    if (!(data || []).some((b) => b.name === env.supabase.bucket)) {
+      await client.storage.createBucket(env.supabase.bucket, { public: true });
+    }
+    bucketEnsured = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function checkSupabaseConnection() {
   const client = getSupabaseAdmin() || getSupabaseClient();
   if (!client) return { configured: false, ok: false };
@@ -38,5 +56,6 @@ async function checkSupabaseConnection() {
 module.exports = {
   getSupabaseClient,
   getSupabaseAdmin,
+  ensureStorageBucket,
   checkSupabaseConnection,
 };

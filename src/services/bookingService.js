@@ -1,5 +1,6 @@
 const crypto = require("crypto");
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
 const { STAFF_ROOM_STATUSES, displayLabel } = require("../config/constants");
 const { getSiteSettings } = require("./siteService");
 const { notify } = require("./auditService");
@@ -126,6 +127,15 @@ async function getRoomInventoryForBooking(booking) {
 
 async function blockedRoomIds(checkIn, checkOut, excludeBookingId = null, conn = null) {
   const today = rules.todayIso();
+  if (!database.isDatabaseAvailable) {
+    const { DEMO_BOOKINGS } = require("../config/demoData");
+    return DEMO_BOOKINGS.filter((b) => {
+      if (excludeBookingId && Number(b.id) === Number(excludeBookingId)) return false;
+      const overlapsActive = rules.BLOCKING_STATUSES.includes(b.status) && b.check_in < checkOut && b.check_out > checkIn;
+      const liveStay = checkIn <= today && b.status === "CHECKED_IN";
+      return overlapsActive || liveStay;
+    }).map((b) => b.room_id);
+  }
   const params = [...rules.BLOCKING_STATUSES, checkOut, checkIn];
   let cond = `(status IN (?, ?, ?) AND check_in < ? AND check_out > ?)`;
   if (checkIn <= today) {
@@ -143,6 +153,23 @@ async function blockedRoomIds(checkIn, checkOut, excludeBookingId = null, conn =
 
 async function availableRooms(checkIn, checkOut, guests = 1, roomTypeId = null, maxPrice = null) {
   const blocked = await blockedRoomIds(checkIn, checkOut);
+  if (!database.isDatabaseAvailable) {
+    const { getDemoRoomsWithTypes } = require("../config/demoData");
+    const blockedSet = new Set(blocked.map(Number));
+    return getDemoRoomsWithTypes()
+      .filter((r) => {
+        if (r.is_active === 0 || r.room_type_is_active === 0) return false;
+        if (Number(r.room_type_capacity || 0) < Number(guests || 1)) return false;
+        if (["MAINTENANCE", "UNAVAILABLE"].includes(r.status)) return false;
+        if (blockedSet.has(Number(r.id))) return false;
+        if (roomTypeId && Number(r.room_type_id) !== Number(roomTypeId)) return false;
+        if (maxPrice !== null && maxPrice !== undefined && maxPrice !== "" && Number(r.room_type_price) > Number(maxPrice)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Number(a.room_type_price) - Number(b.room_type_price) || String(a.number).localeCompare(String(b.number)));
+  }
   const params = [guests];
   let sql = `
     SELECT r.*, rt.name AS room_type_name, rt.price AS room_type_price,

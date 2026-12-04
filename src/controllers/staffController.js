@@ -7,6 +7,17 @@ const {
   TASK_PRIORITIES,
   TASK_STATUSES,
 } = require("../config/constants");
+const {
+  DEMO_BOOKINGS,
+  DEMO_COMPLAINTS,
+  DEMO_PAYMENTS,
+  DEMO_ROOMS,
+  DEMO_SERVICE_ORDERS,
+  DEMO_TASKS,
+  DEMO_TICKETS,
+  applyDemoBookingAction,
+  getDemoRoomsWithTypes,
+} = require("../config/demoData");
 const { hasPerm } = require("../middleware/auth");
 const { audit, notify } = require("../services/auditService");
 const billingService = require("../services/billingService");
@@ -125,15 +136,19 @@ async function dashboard(req, res, next) {
     );
     const profile = await queryOne("SELECT * FROM staff WHERE user_id = ?", [req.user.id]);
 
-    const activeRow = await queryOne(
-      "SELECT COUNT(*) AS cnt FROM bookings WHERE status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')"
-    );
-    const roomRows = await query("SELECT status, COUNT(*) AS cnt FROM rooms WHERE is_active = 1 GROUP BY status");
     const roomCounts = { AVAILABLE: 0, OCCUPIED: 0, RESERVED: 0, CLEANING: 0, MAINTENANCE: 0, UNAVAILABLE: 0 };
     let totalRooms = 0;
-    for (const r of roomRows) {
-      roomCounts[r.status] = Number(r.cnt);
-      totalRooms += Number(r.cnt);
+    if (usingDemo) {
+      for (const r of DEMO_ROOMS) {
+        roomCounts[r.status] = (roomCounts[r.status] || 0) + 1;
+        totalRooms += 1;
+      }
+    } else {
+      const roomRows = await query("SELECT status, COUNT(*) AS cnt FROM rooms WHERE is_active = 1 GROUP BY status");
+      for (const r of roomRows) {
+        roomCounts[r.status] = Number(r.cnt);
+        totalRooms += Number(r.cnt);
+      }
     }
     const queueRow = await queryOne(
       "SELECT COUNT(*) AS cnt FROM tasks WHERE status NOT IN ('DONE', 'INSPECTED')"
@@ -220,13 +235,15 @@ async function dashboard(req, res, next) {
     }
 
     if (hasPerm(req.user, "manage_payments")) {
-      recentTransactions = await query(
-        `SELECT p.*, u.full_name AS customer_name, b.reference AS booking_reference
-         FROM payments p
-         JOIN bookings b ON p.booking_id = b.id
-         JOIN users u ON b.customer_id = u.id
-         ORDER BY p.created_at DESC LIMIT 6`
-      );
+      recentTransactions = usingDemo
+        ? DEMO_PAYMENTS.slice(0, 6)
+        : await query(
+            `SELECT p.*, u.full_name AS customer_name, b.reference AS booking_reference
+             FROM payments p
+             JOIN bookings b ON p.booking_id = b.id
+             JOIN users u ON b.customer_id = u.id
+             ORDER BY p.created_at DESC LIMIT 6`
+          );
     }
 
     const occupiedRooms = roomCounts.OCCUPIED;
@@ -727,7 +744,10 @@ async function bookingAction(req, res, next) {
     if (!perms.some((p) => hasPerm(req.user, p))) {
       return res.status(403).render("errors/403");
     }
-    const obj = await queryOne("SELECT * FROM bookings WHERE id = ?", [pk]);
+    const usingDemo = !database.isDatabaseAvailable;
+    const obj = usingDemo
+      ? DEMO_BOOKINGS.find((item) => item.id === pk) || null
+      : await queryOne("SELECT * FROM bookings WHERE id = ?", [pk]);
     if (!obj) return res.status(404).render("errors/404");
 
     try {
@@ -790,7 +810,7 @@ async function bookingAction(req, res, next) {
       } else if (action === "issue") {
         await billingService.issueInvoice(obj);
       }
-      await audit(req, `${action} on booking ${obj.reference}`);
+      if (!usingDemo) await audit(req, `${action} on booking ${obj.reference}`);
       req.flash("success", "Done.");
     } catch (err) {
       if (err instanceof bookingService.BookingError || err instanceof billingService.PaymentError) {
@@ -807,13 +827,15 @@ async function bookingAction(req, res, next) {
 
 async function payments(req, res, next) {
   try {
-    const list = await query(
-      `SELECT p.*, b.reference AS booking_reference, b.id AS booking_id, u.full_name AS customer_name
-       FROM payments p
-       JOIN bookings b ON p.booking_id = b.id
-       JOIN users u ON b.customer_id = u.id
-       WHERE p.status = 'PENDING' ORDER BY p.created_at DESC`
-    );
+    const list = !database.isDatabaseAvailable
+      ? DEMO_PAYMENTS.filter((p) => p.status === "PENDING")
+      : await query(
+          `SELECT p.*, b.reference AS booking_reference, b.id AS booking_id, u.full_name AS customer_name
+           FROM payments p
+           JOIN bookings b ON p.booking_id = b.id
+           JOIN users u ON b.customer_id = u.id
+           WHERE p.status = 'PENDING' ORDER BY p.created_at DESC`
+        );
     res.render("staff/payments", { title: "Payments awaiting verification", payments: list });
   } catch (err) {
     next(err);
@@ -826,12 +848,15 @@ async function paymentVerify(req, res, next) {
     const result = req.params.result;
     if (!["approve", "reject"].includes(result)) return res.status(403).render("errors/403");
     if (!pk) return res.status(404).render("errors/404");
-    const existing = await queryOne("SELECT id FROM payments WHERE id = ?", [pk]);
+    const usingDemo = !database.isDatabaseAvailable;
+    const existing = usingDemo
+      ? DEMO_PAYMENTS.find((p) => p.id === pk) || null
+      : await queryOne("SELECT id FROM payments WHERE id = ?", [pk]);
     if (!existing) return res.status(404).render("errors/404");
 
     try {
       await billingService.verifyPayment(pk, req.user, result === "approve");
-      await audit(req, `Payment ${pk} ${result}d`);
+      if (!usingDemo) await audit(req, `Payment ${pk} ${result}d`);
       req.flash("success", "Payment updated.");
     } catch (err) {
       if (err instanceof billingService.PaymentError || err instanceof bookingService.BookingError) {
@@ -848,7 +873,8 @@ async function paymentVerify(req, res, next) {
 
 async function rooms(req, res, next) {
   try {
-    await bookingService.refreshReservations();
+    const usingDemo = !database.isDatabaseAvailable;
+    if (!usingDemo) await bookingService.refreshReservations();
     let allowed = [];
     if (hasPerm(req.user, "update_room_status")) {
       allowed = [...STAFF_ROOM_STATUSES];
@@ -861,7 +887,9 @@ async function rooms(req, res, next) {
     if (req.method === "POST") {
       const roomId = parsePositiveInt(req.body.room);
       if (!roomId) return res.status(404).render("errors/404");
-      const room = await queryOne("SELECT * FROM rooms WHERE id = ?", [roomId]);
+      const room = usingDemo
+        ? DEMO_ROOMS.find((r) => r.id === roomId)
+        : await queryOne("SELECT * FROM rooms WHERE id = ?", [roomId]);
       if (!room) return res.status(404).render("errors/404");
 
       const status = String(req.body.status || "");
@@ -874,8 +902,12 @@ async function rooms(req, res, next) {
         return res.status(403).render("errors/403");
       }
       try {
-        await bookingService.setRoomStatus(room.id, status, req.user);
-        await audit(req, `Room ${room.number} set to ${status}`);
+        if (usingDemo) {
+          room.status = status;
+        } else {
+          await bookingService.setRoomStatus(room.id, status, req.user);
+          await audit(req, `Room ${room.number} set to ${status}`);
+        }
         req.flash("success", `Room ${room.number} updated.`);
       } catch (err) {
         if (err instanceof bookingService.BookingError) {
@@ -1232,7 +1264,13 @@ async function taskNew(req, res, next) {
           name: "room",
           label: "Room",
           type: "select",
-          options: [{ value: "", label: "---------" }, ...roomsList.map((r) => ({ value: String(r.id), label: `Room ${r.number}` }))],
+          options: [
+            { value: "", label: "---------" },
+            ...roomsList.map((r) => ({
+              value: String(r.id),
+              label: r.room_type_name ? `Room ${r.number} · ${r.room_type_name}` : `Room ${r.number}`,
+            })),
+          ],
         },
         {
           name: "priority",
