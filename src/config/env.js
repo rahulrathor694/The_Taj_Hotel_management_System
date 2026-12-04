@@ -26,14 +26,14 @@ const config = {
   isVercel: Boolean(process.env.VERCEL),
   production: process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL),
   demoMode: envBool("DEMO_MODE", false),
-  appUrl: process.env.APP_URL || "http://localhost:8000",
+  appUrl: process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:8000"),
   embeddedDb: process.env.LOCAL_DATABASE_PATH || "",
 
   debug: envBool("DEBUG", false),
   port: Number(process.env.PORT || 8000),
   host: process.env.HOST || "localhost",
   secretKey: process.env.SECRET_KEY || "dev-secret-change-me",
-  secureCookies: envBool("SECURE_COOKIES", Boolean(process.env.VERCEL)),
+  secureCookies: Boolean(process.env.VERCEL) || envBool("SECURE_COOKIES", false),
 
   dbEngine,
   databaseUrl,

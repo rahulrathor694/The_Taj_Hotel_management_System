@@ -968,8 +968,8 @@ async function payments(req, res, next) {
       paymentList = await query(sql, params);
 
       allBookings = await query(
-        `SELECT b.*, u.full_name AS customer_name
-         FROM bookings b JOIN users u ON b.customer_id = u.id
+        `SELECT b.*, u.full_name AS customer_name, r.number AS room_number
+         FROM bookings b JOIN users u ON b.customer_id = u.id LEFT JOIN rooms r ON b.room_id = r.id
          ORDER BY b.created_at DESC`
       );
       refunds = await query(
@@ -980,17 +980,12 @@ async function payments(req, res, next) {
       );
     }
 
-    const allBookings = await query(
-      `SELECT b.*, u.full_name AS customer_name, r.number AS room_number
-       FROM bookings b JOIN users u ON b.customer_id = u.id JOIN rooms r ON b.room_id = r.id
-       ORDER BY b.created_at DESC`
-    );
     const folios = await Promise.all(allBookings.map(async booking => ({booking,bill:await billingService.statement(booking)})));
     const openBills = folios.filter(({bill})=>bill.balance > 0 || bill.refund_due > 0);
 
     const operationsFinance = require('../services/operationsService');
-    const eventRows = await query(`SELECT v.id,u.full_name FROM event_folios ef JOIN venue_reservations v ON v.id=ef.reservation_id JOIN users u ON u.id=v.customer_id ORDER BY v.id DESC`);
-    const tableRows = await query(`SELECT o.id,u.full_name FROM restaurant_bills rb JOIN restaurant_orders o ON o.id=rb.order_id JOIN users u ON u.id=o.customer_id WHERE o.booking_id IS NULL ORDER BY o.id DESC`);
+    const eventRows = usingDemo ? [] : await query(`SELECT v.id,u.full_name FROM event_folios ef JOIN venue_reservations v ON v.id=ef.reservation_id JOIN users u ON u.id=v.customer_id ORDER BY v.id DESC`);
+    const tableRows = usingDemo ? [] : await query(`SELECT o.id,u.full_name FROM restaurant_bills rb JOIN restaurant_orders o ON o.id=rb.order_id JOIN users u ON u.id=o.customer_id WHERE o.booking_id IS NULL ORDER BY o.id DESC`);
     const operationalFolios = [];
     for (const event of eventRows) {
       const bill=await operationsFinance.eventStatement(req.user,event.id);
@@ -1000,14 +995,8 @@ async function payments(req, res, next) {
       const bill=await operationsFinance.tableOrderStatement(req.user,order.id);
       operationalFolios.push({reference:`DINING-${order.id}`,guest:order.full_name,source:'Restaurant',url:`/operations/restaurant/orders/${order.id}/bill/`,total:bill.total,paid:bill.collected-bill.refunded,balance:bill.balance,refund_due:bill.refund_due});
     }
-    const refunds = await query(
-      "SELECT rf.*, b.reference AS booking_reference FROM refunds rf JOIN bookings b ON rf.booking_id = b.id ORDER BY rf.created_at DESC LIMIT 100"
-    );
-    const invoices = await query(
-      "SELECT i.*, u.full_name AS customer_name FROM invoices i JOIN bookings b ON i.booking_id = b.id JOIN users u ON b.customer_id = u.id ORDER BY i.issued_at DESC LIMIT 100"
-    );
 
-    const otherCash = await query(`SELECT e.id, e.amount, e.kind, e.created_at, e.note AS reference,
+    const otherCash = usingDemo ? [] : await query(`SELECT e.id, e.amount, e.kind, e.created_at, e.note AS reference,
       v.id AS target_id, u.full_name AS customer_name, 'EVENT' AS source
       FROM event_cash_entries e JOIN venue_reservations v ON v.id=e.reservation_id JOIN users u ON u.id=v.customer_id
       UNION ALL SELECT e.id, e.amount, e.kind, e.created_at, e.note AS reference,
