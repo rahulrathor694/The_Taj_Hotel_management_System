@@ -4549,3 +4549,19 @@ body.is-portal-body :is(.rms-kpi-card,.pms-metrics > article):is(.is-active,[ari
 }
 .wm-section-tabs::-webkit-scrollbar { display:none; width:0; height:0; }
 .wm-section-tabs > * { flex:0 0 auto; white-space:nowrap; }
+.hotel-masthead .nav-account-actions .btn-primary {
+  background: #b88d3b;
+  border-color: #b88d3b;
+  color: #ffffff;
+  font-weight: 600;
+  min-height: 38px;
+  padding: 0.45rem 1.15rem;
+  line-height: 1.2;
+}
+.hotel-masthead .nav-account-actions .btn-primary:hover,
+.hotel-masthead .nav-account-actions .btn-primary:focus-visible {
+  background: #a37b2e;
+  border-color: #a37b2e;
+  color: #ffffff;
+}
+.page-breadcrumb { display: none !important; }

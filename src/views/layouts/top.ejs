@@ -427,6 +427,5 @@ if (user.role === 'CUSTOMER') {
 <div class="container home-search"><%- include('../partials/searchForm', { form: searchForm }) %></div>
 <% } %>
 <main class="container py-4" id="main-content" tabindex="-1">
-<% if (!(typeof isHome !== 'undefined' && isHome)) { %><nav class="page-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page"><%= title %></span></nav><% } %>
 <% } %>
 <%- include('../partials/messages') %>
