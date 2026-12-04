@@ -2,7 +2,6 @@ const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
 const multer = require("multer");
-const sharp = require("sharp");
 const env = require("../config/env");
 const { getSupabaseAdmin } = require("../config/supabase");
 const { verifyCsrfToken } = require("./csrf");
@@ -18,6 +17,7 @@ function createImageUploader(subfolder) {
       if (!csrfPassed) return;
       if (!req.file) return next();
       try {
+        const sharp = require("sharp");
         const image = sharp(req.file.buffer, { limitInputPixels: 40000000, animated: false });
         const meta = await image.metadata();
         if (!["jpeg", "png", "webp"].includes(meta.format)) throw new Error("Upload a valid JPEG, PNG or WebP image.");
