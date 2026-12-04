@@ -64,10 +64,11 @@ function getPool() {
     types.setTypeParser(1082, (val) => val);
     types.setTypeParser(1700, (val) => val);
 
+    const pgSsl = env.db.sslCa ? { rejectUnauthorized: true, ca: env.db.sslCa } : { rejectUnauthorized: false };
     const poolConfig = env.databaseUrl
       ? {
           connectionString: env.databaseUrl,
-          ssl: /localhost|127\.0\.0\.1/.test(env.databaseUrl) ? false : { rejectUnauthorized: true },
+          ssl: /localhost|127\.0\.0\.1/.test(env.databaseUrl) ? false : pgSsl,
           max: 10,
           connectionTimeoutMillis: 3000,
         }
@@ -77,7 +78,7 @@ function getPool() {
           user: env.db.user,
           password: env.db.password,
           database: env.db.database,
-          ssl: env.db.host === "localhost" ? false : { rejectUnauthorized: true },
+          ssl: env.db.host === "localhost" ? false : pgSsl,
           max: 10,
           connectionTimeoutMillis: 3000,
         };
