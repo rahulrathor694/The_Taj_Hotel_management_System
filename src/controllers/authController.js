@@ -53,6 +53,10 @@ async function loginPost(req, res, next) {
     }
 
     if (!database.isDatabaseAvailable) {
+      if (!env.demoMode) {
+        req.flash("error", "Authentication service is temporarily unavailable. Please try again later.");
+        return res.status(503).render("account/login", { title: "Sign in", fields, nextUrl });
+      }
       const reg = req.session?.registeredDemoUser;
       const pool = reg ? [...DEMO_USERS, reg] : DEMO_USERS;
       const demoUser = pool.find((u) => u.email.toLowerCase() === email && u.is_active);
@@ -60,12 +64,15 @@ async function loginPost(req, res, next) {
         demoUser &&
         (demoUser.password ? await verifyPassword(password, demoUser.password) : password === DEMO_PASSWORD);
       if (validDemo) {
-        req.session.userId = demoUser.id;
-        const nextTarget = safeNextUrl(req.query.next);
-        return res.redirect(nextTarget || ROLE_HOME[demoUser.role] || "/");
+        return req.session.regenerate((regenErr) => {
+          if (regenErr) return next(regenErr);
+          req.session.userId = demoUser.id;
+          const nextTarget = safeNextUrl(req.query.next);
+          return res.redirect(nextTarget || ROLE_HOME[demoUser.role] || "/");
+        });
       }
-      req.flash("error", "Demo mode: sign in with a demo account (password Taj@Demo2026) or configure DATABASE_URL.");
-      return res.render("account/login", { title: "Sign in", fields });
+      req.flash("error", "Invalid email or password.");
+      return res.render("account/login", { title: "Sign in", fields, nextUrl });
     }
 
     const site = await getSiteSettings();
@@ -191,7 +198,7 @@ async function registerPost(req, res, next) {
       };
       DEMO_USERS.push(newUser);
       if (req.session) req.session.registeredDemoUser = newUser;
-      req.flash("success", "Account created (Demo mode). Please sign in.");
+      req.flash("success", "Account created. Please sign in.");
       return res.redirect("/login/");
     }
 
