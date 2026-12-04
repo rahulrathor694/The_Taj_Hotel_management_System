@@ -1,4 +1,10 @@
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
+const {
+  DEMO_ROOMS, DEMO_ROOM_TYPES, DEMO_BOOKINGS, DEMO_PAYMENTS, DEMO_REFUNDS,
+  DEMO_SERVICES, DEMO_SERVICE_ORDERS, DEMO_REVIEWS, DEMO_TICKETS, DEMO_COMPLAINTS,
+  createDemoBooking, modifyDemoBooking, getDemoRoomsWithTypes,
+} = require("../config/demoData");
 const { BOOKING_STATUSES, ID_TYPES, PAYMENT_METHODS, REVIEW_KINDS } = require("../config/constants");
 const { audit } = require("../services/auditService");
 const billingService = require("../services/billingService");

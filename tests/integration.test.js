@@ -153,6 +153,31 @@ describe("PostgreSQL-backed hotel integration", { concurrency: false }, () => {
     await assert.rejects(bookingService.cancelBooking(booking.id, guest), { status: 404 });
   });
 
+  it("smokes every registered GET route as administrator, guest and assigned staff without server errors", async () => {
+    const mounts = [["", "publicRoutes"], ["", "authRoutes"], ["/account", "customerRoutes"],
+      ["/staff", "staffRoutes"], ["/panel", "adminRoutes"], ["/api", "apiRoutes"],
+      ["/operations", "operationsRoutes"], ["/finance", "financeRoutes"]];
+    const paths = new Set(["/api/search"]);
+    for (const [prefix, name] of mounts) {
+      for (const layer of require(`../src/routes/${name}`).stack) {
+        if (!layer.route?.methods.get) continue;
+        const route = prefix + layer.route.path;
+        paths.add(route.replace(/:([A-Za-z_]+)/g, (_, param) => {
+          if (param === "token") return "invalid-expired-token";
+          if (param === "slug") return route.startsWith("/panel/data/") ? "rooms" : "privacy";
+          return String(roomType.id);
+        }));
+      }
+    }
+    for (const user of [admin, guest, housekeeper]) {
+      const browser = await signIn(user);
+      for (const route of paths) {
+        const response = await browser.get(route);
+        assert.ok(response.status < 500, `${user.role} GET ${route} returned ${response.status}`);
+      }
+    }
+  });
+
   it("rejects overlapping reservations and permits adjacent stays", async () => {
     const room = await makeRoom();
     const first = await reserve(room);

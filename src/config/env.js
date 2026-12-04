@@ -1,5 +1,4 @@
 const path = require("path");
-const crypto = require("crypto");
 const dotenv = require("dotenv");
 
 const ROOT_DIR = path.resolve(__dirname, "../..");
@@ -19,9 +18,7 @@ const dbEngine = databaseUrl
     ? "postgres"
     : "mysql";
 const isVercel = Boolean(process.env.VERCEL);
-const vercelFallbackSecret = isVercel
-  ? crypto.createHmac("sha256", process.env.VERCEL_GIT_COMMIT_SHA || "taj-vercel-preview").update(process.env.VERCEL_URL || "the-taj").digest("hex")
-  : "dev-secret-change-me";
+const production = process.env.NODE_ENV === "production" || isVercel;
 
 const config = {
   rootDir: ROOT_DIR,
@@ -29,20 +26,21 @@ const config = {
   uploadsDir: path.join(ROOT_DIR, "public", "uploads"),
   viewsDir: path.join(ROOT_DIR, "src", "views"),
   isVercel,
-  production: process.env.NODE_ENV === "production" || isVercel,
-  demoMode: envBool("DEMO_MODE", Boolean(isVercel && !databaseUrl)),
+  production,
+  demoMode: envBool("DEMO_MODE", false),
   appUrl: process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:8000"),
   embeddedDb: process.env.LOCAL_DATABASE_PATH || "",
 
   debug: envBool("DEBUG", false),
   port: Number(process.env.PORT || 8000),
   host: process.env.HOST || "localhost",
-  secretKey: process.env.SECRET_KEY || vercelFallbackSecret,
+  secretKey: process.env.SECRET_KEY || (production ? "" : "dev-secret-change-me"),
   secureCookies: Boolean(process.env.VERCEL) || envBool("SECURE_COOKIES", false),
 
   dbEngine,
   databaseUrl,
   db: {
+    sslCa: process.env.DATABASE_SSL_CA || "",
     host: process.env.DB_HOST || "localhost",
     port: Number(process.env.DB_PORT || (dbEngine === "postgres" ? 5432 : 3306)),
     user: process.env.DB_USER || (dbEngine === "postgres" ? "postgres" : "taj_user"),

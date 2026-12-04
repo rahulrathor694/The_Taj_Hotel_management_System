@@ -84,7 +84,7 @@ class FileSessionStore extends session.Store {
 }
 
 function buildSessionStore() {
-  if (env.embeddedDb) {
+  if (env.embeddedDb && !env.production) {
     console.log("Using file-backed local session store.");
     return new FileSessionStore(path.join(env.rootDir, ".data", "sessions.json"));
   }
@@ -114,6 +114,9 @@ function buildSessionStore() {
 function createApp() {
   if (env.production && (env.secretKey.length < 48 || !env.secureCookies || !env.appUrl.startsWith("https://"))) {
     throw new Error("Production requires SECRET_KEY (48+ characters), secure cookies and an HTTPS APP_URL.");
+  }
+  if (env.production && (env.demoMode || env.embeddedDb)) {
+    throw new Error("Production requires a persistent remote database; disable DEMO_MODE and LOCAL_DATABASE_PATH.");
   }
   const app = express();
 

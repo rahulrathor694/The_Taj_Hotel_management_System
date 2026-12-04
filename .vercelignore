@@ -1,0 +1,23 @@
+# Local databases, credentials, tools and audit artifacts must never be deployed.
+.env*
+**/.env*
+.data
+.data/**
+.venv
+.venv/**
+.vercel
+.vercel/**
+.git
+.git/**
+node_modules
+node_modules/**
+docs
+docs/**
+tests
+tests/**
+taj
+taj/**
+*.log
+.runtime-*
+*.sqlite3
+*.db

@@ -1,5 +1,6 @@
 const database = require("../config/database");
 const { queryOne } = database;
+const { DEMO_NOTIFICATIONS } = require("../config/demoData");
 const { STAFF_PERMISSIONS, badgeClass, displayLabel } = require("../config/constants");
 const { CODES } = require("../config/permissions");
 const { getSiteSettings } = require("../services/siteService");

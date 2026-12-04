@@ -18,16 +18,19 @@ function normalizeFields(specs, values = {}, errors = {}) {
 function buildSearchFormData(query = {}, roomTypes = []) {
   const { todayIso, addDaysIso } = require("../services/rulesService");
   const today = todayIso();
-  const defaultIn = addDaysIso(today, 1);
-  const defaultOut = addDaysIso(today, 2);
+  const defaultIn = today;
+  let defaultOut = addDaysIso(today, 1);
+  if (query.check_in) {
+    try { defaultOut = addDaysIso(query.check_in, 1); } catch { /* Date validation below reports invalid input. */ }
+  }
 
   const values = {
     check_in: query.check_in || defaultIn,
     check_out: query.check_out || defaultOut,
-    guests: query.guests || "2",
+    guests: query.guests || "1",
     room_type: query.room_type || "",
     max_price: query.max_price || "",
-    children: query.children || "",
+    children: query.children || "0",
     rooms: query.rooms || "1",
   };
   const errors = {};
@@ -63,8 +66,8 @@ function buildSearchFormData(query = {}, roomTypes = []) {
 
   const fields = normalizeFields(
     [
-      { name: "check_in", label: "Check in", type: "date", required: true },
-      { name: "check_out", label: "Check out", type: "date", required: true },
+      { name: "check_in", label: "Check in", type: "date", min: today, required: true },
+      { name: "check_out", label: "Check out", type: "date", min: defaultOut, required: true },
       { name: "guests", label: "Adults", type: "number", min: 1, max: 10, required: true },
       { name: "children", label: "Children", type: "number", min: 0, max: 10 },
       { name: "room_type", label: "Room type", type: "select", options: [{ value: "", label: "Any category" }, ...roomTypes.map((rt) => ({ value: String(rt.id), label: rt.name }))] },
@@ -76,6 +79,8 @@ function buildSearchFormData(query = {}, roomTypes = []) {
   );
 
   return {
+    timeZone: process.env.HOTEL_TIMEZONE || "Asia/Kolkata",
+    defaultDates: !query.check_in && !query.check_out,
     fields,
     values,
     errors,

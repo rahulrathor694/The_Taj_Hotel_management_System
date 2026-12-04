@@ -186,7 +186,8 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .hotel-intro {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-  gap: 2.5rem; align-items: start; padding: 0.5rem 0 1.5rem;
+  gap: 2rem; align-items: center; padding: 0;
+  margin-bottom: 2rem;
 }
 .hotel-intro .section-heading { display: block; margin-bottom: 0; }
 .hotel-intro .lead { margin: 0; }
@@ -458,14 +459,25 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 /* Responsive Breakpoints */
 @media (max-width: 1199px) {
   .navbar-brand { margin-right: 1rem; }
-  .navbar-collapse { padding-top: 0.75rem; border-top: 1px solid var(--line); margin-top: 0.5rem; }
-  .navbar .nav-link { border-bottom: 1px solid var(--line); padding: 0.6rem 0 !important; }
+  .hotel-masthead .navbar-collapse {
+    position: absolute; top: 100%; inset-inline: 0;
+    padding: 0.5rem clamp(1rem, 2.5vw, 2rem) 0.75rem;
+    margin-top: 0; max-height: calc(100dvh - 82px); overflow-y: auto;
+    overscroll-behavior: contain; background: #0f2e22;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 12px 20px rgba(10, 26, 18, 0.16);
+  }
+  .navbar .nav-link { border-bottom: 1px solid rgba(255, 255, 255, 0.16); padding: 0.5rem 0 !important; }
   .navbar .nav-link[aria-current="page"] { border-bottom-color: var(--brass); }
   .nav-account-actions { padding: 0.85rem 0 0.25rem; justify-content: space-between; }
   .sidebar { width: 240px; }
   .panel-main { padding: 1.25rem; }
   .portal-utility-bar { padding: 0.6rem 1.25rem; }
   .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; }
+}
+
+@media (min-width: 576px) and (max-width: 1199px) {
+  .hotel-masthead .navbar-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; }
 }
 
 @media (max-width: 991px) {
@@ -829,9 +841,9 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .hero.has-hero-image { margin-bottom: 0 !important; min-height: 430px; }
 .home-search { position: relative; z-index: 3; margin-top: -46px !important; }
-.home-search .search-bar { margin-bottom: 1.5rem; }
+.home-search .search-bar { margin-bottom: 0; }
 .home-faq-section { margin-bottom: 0; }
-body:has(.home-search) main.container.py-4 { padding-bottom: 1.25rem !important; }
+body:has(.home-search) main.container.py-4 { padding-block: 1.5rem 1.25rem !important; }
 @media (max-width: 767px) {
   .hero.has-hero-image { min-height: 300px; }
   .home-search { margin-top: -24px !important; }

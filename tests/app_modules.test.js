@@ -64,6 +64,21 @@ describe("Input validators", () => {
 });
 
 describe("Form helpers & constants", () => {
+  it("defaults to the current hotel date, next-day checkout, one adult and one room", () => {
+    const rules = require("../src/services/rulesService");
+    const form = buildSearchFormData();
+    assert.equal(form.values.check_in, rules.todayIso());
+    assert.equal(form.values.check_out, rules.addDaysIso(rules.todayIso(), 1));
+    assert.equal(form.values.guests, "1");
+    assert.equal(form.values.rooms, "1");
+    assert.equal(form.values.children, "0");
+    assert.equal(form.defaultDates, true);
+    const custom = buildSearchFormData({ check_in: "2027-03-04", guests: "3", rooms: "2" });
+    assert.equal(custom.values.check_out, "2027-03-05");
+    assert.equal(custom.values.guests, "3");
+    assert.equal(custom.values.rooms, "2");
+    assert.equal(custom.defaultDates, false);
+  });
   it("builds search form data and validates stay constraints", () => {
     const valid = buildSearchFormData(
       { check_in: "2027-03-01", check_out: "2027-03-03", guests: "2" },

@@ -11,6 +11,8 @@
     "db:seed": "node src/scripts/seedDemo.js",
     "db:add-test-user": "node src/scripts/addTestUser.js",
     "test": "node --test tests/*.test.js",
+    "lint": "eslint api src public/js tests eslint.config.cjs",
+    "build": "node src/scripts/checkBuild.cjs",
     "db:upgrade": "node src/scripts/upgradeDb.js",
     "mail:deliver": "node src/scripts/deliverMail.js",
     "preview": "node src/scripts/preview.js"
@@ -36,6 +38,8 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@playwright/test": "^1.65.2",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
     "nodemon": "^3.1.9",
     "supertest": "^7.3.2"
   },

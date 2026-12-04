@@ -225,8 +225,8 @@ function invalidateCmsCache() {
   publishedCache = null;
 }
 
-async function getCmsBundle({ preview = false } = {}) {
-  if (!preview && publishedCache) {
+async function getCmsBundle({ preview = false, conn = null } = {}) {
+  if (!conn && !preview && publishedCache) {
     return publishedCache;
   }
 
@@ -237,7 +237,7 @@ async function getCmsBundle({ preview = false } = {}) {
 
   try {
     const col = preview ? "draft_json" : "published_json";
-    const rows = await query(`SELECT block_key, ${col} AS payload FROM cms_blocks`);
+    const rows = await query(`SELECT block_key, ${col} AS payload FROM cms_blocks`, [], conn);
     for (const row of rows || []) {
       const key = String(row.block_key || "");
       if (!Object.prototype.hasOwnProperty.call(bundle, key)) continue;
@@ -249,7 +249,8 @@ async function getCmsBundle({ preview = false } = {}) {
         // Ignore malformed JSON for a block and keep defaults
       }
     }
-    if (!preview) {
+    // Never cache a transaction's uncommitted content across requests.
+    if (!conn && !preview) {
       publishedCache = bundle;
     }
   } catch {

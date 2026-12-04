@@ -1,4 +1,4 @@
-<form method="get" action="/search/" class="search-bar row g-2 align-items-stretch">
+<form method="get" action="/search/" class="search-bar row g-2 align-items-stretch" data-hotel-time-zone="<%= form.timeZone %>" data-default-dates="<%= form.defaultDates %>">
   <% const visibleFields = form.fields.filter((f) => !['room_type', 'max_price'].includes(f.name)); %>
   <% for (const field of visibleFields) { const colCls = field.type === 'date' ? 'col-12 col-sm-6 col-md-4 col-lg' : 'col-6 col-sm-4 col-md-3 col-lg'; %>
     <div class="<%= colCls %>">
@@ -23,7 +23,7 @@
               <% } %>
             </select>
           <% } else { %>
-            <input class="form-control search-field-input" type="<%= field.type %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %><% if (field.step) { %> step="<%= field.step %>"<% } %><% if (field.placeholder) { %> placeholder="<%= field.placeholder %>"<% } %>>
+            <input class="form-control search-field-input" type="<%= field.type %>" id="<%= field.id %>" name="<%= field.name %>" value="<%= field.value %>" <%= field.min !== undefined ? `min=${field.min}` : '' %> <%= field.max !== undefined ? `max=${field.max}` : '' %><% if (field.required) { %> required<% } %><% if (field.step) { %> step="<%= field.step %>"<% } %><% if (field.placeholder) { %> placeholder="<%= field.placeholder %>"<% } %>>
           <% } %>
         </span>
       </label>

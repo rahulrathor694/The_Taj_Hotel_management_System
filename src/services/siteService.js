@@ -53,7 +53,7 @@ async function getSiteSettings(conn = null) {
   }
   const base = row || { ...DEMO_SITE };
   try {
-    const cms = await getCmsBundle({ preview: false });
+    const cms = await getCmsBundle({ preview: false, conn });
     const g = cms?.general || {};
     const c = cms?.contact || {};
     const publicOverrides = {};

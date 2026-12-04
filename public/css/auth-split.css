@@ -1,10 +1,27 @@
 /* Heritage Split-Card Authentication Layout */
 body.is-auth-body {
   background: #f3ede0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
+
+.is-auth-body > .auth-header,
+.is-auth-body > .auth-footer { flex: none; }
+
+.is-auth-body > main.container.py-4 {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 1rem !important;
+}
+
+.is-auth-body .auth-footer { padding-block: 0.65rem; }
 
 .auth-split-wrap {
   max-width: 1020px;
+  width: 100%;
   margin: 0 auto;
 }
 
@@ -16,7 +33,19 @@ body.is-auth-body {
   border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(21, 42, 34, 0.14);
+  margin-bottom: 0;
 }
+
+/* Keep the complete sign-in card visible on typical laptop screens. */
+.auth-split-wrap--login .auth-split-photo { min-height: 480px; }
+.auth-split-wrap--login .auth-split-panel { padding: 1rem; }
+.auth-split-wrap--login .auth-split-frame { padding: 1.25rem 1.5rem; }
+.auth-split-wrap--login .auth-split-header { margin-bottom: 1rem; }
+.auth-split-wrap--login .auth-split-crest { width: 32px; height: 32px; margin-bottom: 0.35rem; }
+.auth-split-wrap--login .auth-field { margin-bottom: 0.75rem; }
+.auth-split-wrap--login .auth-meta-row { margin-bottom: 0.75rem; flex-wrap: wrap; }
+.auth-split-wrap--login .auth-switch { margin-top: 0.75rem; }
+.auth-split-wrap--login .auth-staff-link { margin-top: 0.5rem; }
 
 /* Left Palace Arch Photo Panel */
 .auth-split-photo {
@@ -412,6 +441,14 @@ body.is-auth-body {
 
 /* Responsive Mobile Stacking */
 @media (max-width: 900px) {
+  .is-auth-body > main.container.py-4 { padding-block: 0.75rem !important; }
+  .auth-split-wrap--login .auth-split-photo { min-height: 144px; max-height: 180px; }
+  .auth-split-wrap--login .auth-split-caption { min-height: 144px; padding: 1rem; }
+  .auth-split-wrap--login .auth-split-quote { font-size: 1.1rem; }
+  .auth-split-wrap--login .auth-split-panel { padding: 0.75rem; }
+  .auth-split-wrap--login .auth-split-frame { padding: 1rem; }
+  .auth-split-wrap--login .auth-split-header { margin-bottom: 0.75rem; }
+
   .auth-split-shell {
     grid-template-columns: 1fr;
     max-width: 500px;

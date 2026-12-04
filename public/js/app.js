@@ -1,4 +1,55 @@
 (() => {
+  document.querySelectorAll('form.search-bar[data-hotel-time-zone]').forEach((form) => {
+    const checkIn = form.elements.check_in;
+    const checkOut = form.elements.check_out;
+    let useDefaultDates = form.dataset.defaultDates === 'true';
+    function nextDay(value) {
+      const date = new Date(`${value}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + 1);
+      return date.toISOString().slice(0, 10);
+    }
+    function refreshDates(adjustCheckout = false) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: form.dataset.hotelTimeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      }).formatToParts(new Date());
+      const date = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+      const today = `${date.year}-${date.month}-${date.day}`;
+      checkIn.min = today;
+      if (useDefaultDates) {
+        checkIn.value = today;
+        checkOut.value = nextDay(today);
+      }
+      checkOut.min = nextDay(checkIn.value || today);
+      if (adjustCheckout && (!checkOut.value || checkOut.value <= checkIn.value)) {
+        checkOut.value = checkOut.min;
+      }
+    }
+    [checkIn, checkOut].forEach((input) => input.addEventListener('input', () => { useDefaultDates = false; }));
+    checkIn.addEventListener('change', () => { useDefaultDates = false; refreshDates(true); });
+    checkOut.addEventListener('change', () => { useDefaultDates = false; });
+    window.addEventListener('pageshow', () => refreshDates());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDates(); });
+    window.setInterval(() => { if (!document.hidden) refreshDates(); }, 60000);
+    refreshDates();
+  });
+  const publicMenu = document.querySelector('.hotel-masthead #nav');
+  const publicMenuToggle = document.querySelector('.hotel-masthead .navbar-toggler');
+  if (publicMenu && publicMenuToggle) {
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && publicMenu.classList.contains('show')) {
+        bootstrap.Collapse.getOrCreateInstance(publicMenu, { toggle: false }).hide();
+        publicMenuToggle.focus();
+      }
+    });
+    document.addEventListener('click', (event) => {
+      if (publicMenu.classList.contains('show') && !event.target.closest('.hotel-masthead')) {
+        bootstrap.Collapse.getOrCreateInstance(publicMenu, { toggle: false }).hide();
+      }
+    });
+  }
+  document.querySelectorAll('[data-print-report]').forEach((button) => {
+    button.addEventListener('click', () => window.print());
+  });
   const modal = document.getElementById('taj-confirm-modal');
   const backdrop = document.getElementById('taj-confirm-modal-backdrop');
   const iconEl = document.getElementById('taj-modal-icon');

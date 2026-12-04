@@ -12,7 +12,7 @@
   const passwordErrors = passwordField.errors || errs.password || [];
   const nextQuery = typeof nextUrl !== 'undefined' && nextUrl ? '?next=' + encodeURIComponent(nextUrl) : '';
 %>
-<div class="auth-split-wrap">
+<div class="auth-split-wrap auth-split-wrap--login">
   <section class="auth-split-shell" aria-label="Guest sign in">
     <div class="auth-split-photo">
       <img src="/img/auth-login-palace.jpg" alt="Heritage palace archways at <%= site.hotel_name %>">

@@ -64,7 +64,7 @@ function getPool() {
     types.setTypeParser(1082, (val) => val);
     types.setTypeParser(1700, (val) => val);
 
-    const pgSsl = env.db.sslCa ? { rejectUnauthorized: true, ca: env.db.sslCa } : { rejectUnauthorized: false };
+    const pgSsl = { rejectUnauthorized: true, ...(env.db.sslCa ? { ca: env.db.sslCa } : {}) };
     const poolConfig = env.databaseUrl
       ? {
           connectionString: env.databaseUrl,

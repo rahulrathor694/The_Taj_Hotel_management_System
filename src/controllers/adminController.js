@@ -596,6 +596,7 @@ async function bookingList(req, res, next) {
 
 async function bookingNew(req, res, next) {
   try {
+    const usingDemo = !database.isDatabaseAvailable;
     require('../services/authorizationService').assertCan(req.user, 'bookings.create', { department: 'RECEPTION' });
     const rooms = await query(
       `SELECT r.id, r.number, rt.name AS room_type_name

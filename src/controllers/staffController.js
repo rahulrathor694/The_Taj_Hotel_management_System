@@ -1,4 +1,5 @@
-const { query, queryOne, withTransaction } = require("../config/database");
+const database = require("../config/database");
+const { query, queryOne, withTransaction } = database;
 const {
   COMPLAINT_STATUSES,
   SERVICE_ORDER_STATUSES,
@@ -112,6 +113,7 @@ async function buildCalendarEvents(today, todaySummary) {
 
 async function dashboard(req, res, next) {
   try {
+    const usingDemo = !database.isDatabaseAvailable;
     const today = rules.todayIso();
     const [calYear, calMonth] = today.split("-").map(Number);
     const monthStart = `${today.slice(0, 7)}-01`;
@@ -135,6 +137,9 @@ async function dashboard(req, res, next) {
       [req.user.id]
     );
     const profile = await queryOne("SELECT * FROM staff WHERE user_id = ?", [req.user.id]);
+    const activeRow = await queryOne(
+      "SELECT COUNT(*) AS cnt FROM bookings WHERE status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')"
+    );
 
     const roomCounts = { AVAILABLE: 0, OCCUPIED: 0, RESERVED: 0, CLEANING: 0, MAINTENANCE: 0, UNAVAILABLE: 0 };
     let totalRooms = 0;
