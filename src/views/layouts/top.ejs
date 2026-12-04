@@ -383,7 +383,7 @@ if (user.role === 'CUSTOMER') {
     <a class="btn btn-sm btn-outline-secondary" href="/">Back to website</a>
   </div>
 </header>
-<% if (typeof demoMode !== 'undefined' && demoMode) { %><div class="preview-notice" role="status">Preview mode active. Live transactions are temporarily unavailable.</div><% } %>
+
 <main class="container py-4 py-md-5" id="main-content" tabindex="-1">
 <% } else { %>
 <header class="hotel-masthead">
@@ -413,7 +413,7 @@ if (user.role === 'CUSTOMER') {
   </nav>
 </header>
 <% if (typeof isCmsPreview !== 'undefined' && isCmsPreview) { %><div class="preview-notice" role="status">Previewing unpublished CMS draft &mdash; <a href="/panel/website/" class="text-decoration-underline">Return to Website Management</a></div><% } %>
-<% if (typeof demoMode !== 'undefined' && demoMode) { %><div class="preview-notice" role="status">Preview mode active. Live transactions are temporarily unavailable.</div><% } %>
+
 <% if (typeof isHome !== 'undefined' && isHome) { %>
 <section class="hero has-hero-image" aria-label="Hotel overview">
   <% const configuredHero = typeof banner !== 'undefined' && banner ? mediaUrl(banner.image || banner.image_path) : ''; %>
